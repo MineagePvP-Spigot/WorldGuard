@@ -82,6 +82,17 @@ Operators receive WorldGuard permissions by default while `op-permissions` is en
 | `worldguard.locate`, `worldguard.stack` | Use the compass locator or stack items. |
 | `worldguard.notify` | Receive WorldGuard staff notifications. |
 
+## Placeholders
+
+WorldGuard substitutes these tokens in its language and region messages.
+
+| Placeholder | Where to use it | Description |
+| --- | --- | --- |
+| `%1%`, `%2%`, and higher numbered tokens | `lang.yml` | Values supplied by the specific message, in order. For example, `region-info.basics` uses the region ID, type, and priority. |
+| `%usage%` | `IncorrectUsage` in `lang.yml` | The command syntax for the attempted command. |
+| `%name%`, `%world%`, `%health%`, `%online%` | Region greeting, farewell, and teleport messages | The player's display name, current world, current health, and online player count. |
+| `%id%` | Region messages | The account name in greeting and farewell messages. In a teleport message, it is the destination region ID. |
+
 ## Building from source
 
 Use a Java 8 JDK and `bash build-legacy.sh` with the base JAR and compile dependencies listed in the [build guide](MINEAGE-BACKPORT.md#rebuild). After changing message defaults in Java, run `node generate-lang.js` to update the bundled language file.
