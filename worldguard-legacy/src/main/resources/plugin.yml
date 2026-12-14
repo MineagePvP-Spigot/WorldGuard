@@ -1,0 +1,5 @@
+name: WorldGuard
+main: com.sk89q.worldguard.bukkit.WorldGuardPlugin
+version: "${project.internalVersion}"
+authors: [DebuffPvP, SK89Q]
+softdepend: [WorldEdit, CommandBook]

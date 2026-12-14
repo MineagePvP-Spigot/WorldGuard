@@ -1,0 +1,379 @@
+/*
+ * WorldGuard, a suite of tools for Minecraft
+ * Copyright (C) sk89q <http://www.sk89q.com>
+ * Copyright (C) WorldGuard team and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package com.sk89q.worldguard.session;
+
+import com.sk89q.guavabackport.cache.Cache;
+import com.sk89q.guavabackport.cache.CacheBuilder;
+import com.sk89q.guavabackport.cache.CacheLoader;
+import com.sk89q.guavabackport.cache.LoadingCache;
+import com.sk89q.worldguard.bukkit.BukkitUtil;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
+import com.sk89q.worldguard.bukkit.lang.Messages;
+import com.sk89q.worldguard.session.handler.*;
+import com.sk89q.worldguard.session.handler.Handler.Factory;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+
+import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.LinkedList;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+
+import static com.google.common.base.Preconditions.checkNotNull;
+
+/**
+ * Keeps tracks of sessions and also does session-related handling
+ * (flags, etc.).
+ */
+public class SessionManager implements Runnable, Listener {
+
+    public static final int RUN_DELAY = 20;
+    public static final long SESSION_LIFETIME = 10;
+
+    private final WorldGuardPlugin plugin;
+
+    private final Cache<WorldPlayerTuple, Boolean> bypassCache = CacheBuilder.newBuilder()
+            .maximumSize(1000)
+            .expireAfterWrite(2, TimeUnit.SECONDS)
+            .build();
+
+    private final Set<WorldPlayerTuple> disabledBypasses =
+            Collections.newSetFromMap(new ConcurrentHashMap<WorldPlayerTuple, Boolean>());
+
+    private final LoadingCache<CacheKey, Session> sessions = CacheBuilder.newBuilder()
+            .expireAfterAccess(SESSION_LIFETIME, TimeUnit.MINUTES)
+            .build(new CacheLoader<CacheKey, Session>() {
+                @Override
+                public Session load(CacheKey key) throws Exception {
+                    return createSession(key.playerRef.get());
+                }
+            });
+
+    /**
+     * Create a new instance.
+     *
+     * @param plugin The plugin
+     */
+    public SessionManager(WorldGuardPlugin plugin) {
+        checkNotNull(plugin, "plugin");
+        this.plugin = plugin;
+        handlers.addAll(defaultHandlers);
+    }
+
+    /**
+     * Get the plugin.
+     *
+     * @return The plugin
+     */
+    public WorldGuardPlugin getPlugin() {
+        return plugin;
+    }
+
+    /**
+     * Check whether a player has the region bypass permission.
+     *
+     * <p>The return value may be cached for a few seconds.</p>
+     *
+     * @param player The player
+     * @param world The world
+     * @return A value
+     */
+    public boolean hasBypass(Player player, World world) {
+        WorldPlayerTuple key = new WorldPlayerTuple(world, player);
+        if (disabledBypasses.contains(key)) {
+            return false;
+        }
+        if (plugin.getGlobalStateManager().get(world).disableBypassCache) {
+            return hasBypassPermission(player, world);
+        }
+
+        Boolean permission = bypassCache.getIfPresent(key);
+        if (permission == null) {
+            permission = hasBypassPermission(player, world);
+            bypassCache.put(key, permission);
+        }
+        return permission;
+    }
+
+    public boolean hasBypassPermission(Player player, World world) {
+        return plugin.hasPermission(player, "worldguard.region.bypass." + world.getName());
+    }
+
+    public boolean isBypassDisabled(Player player, World world) {
+        return !disabledBypasses.isEmpty() && disabledBypasses.contains(new WorldPlayerTuple(world, player));
+    }
+
+    public void setBypassDisabled(Player player, World world, boolean disabled) {
+        WorldPlayerTuple key = new WorldPlayerTuple(world, player);
+        if (disabled) {
+            disabledBypasses.add(key);
+        } else {
+            disabledBypasses.remove(key);
+        }
+        bypassCache.invalidate(key);
+        resetState(player);
+    }
+
+    /**
+     * Re-initialize handlers and clear "last position," "last state," etc.
+     * information for all players.
+     */
+    public void resetAllStates() {
+        bypassCache.invalidateAll();
+        Collection<? extends Player> players = BukkitUtil.getOnlinePlayers();
+        for (Player player : players) {
+            Session session = sessions.getIfPresent(new CacheKey(player));
+            if (session != null) {
+                session.resetState(player);
+            }
+        }
+    }
+
+    /**
+     * Re-initialize handlers and clear "last position," "last state," etc.
+     * information.
+     *
+     * @param player The player
+     */
+    public void resetState(Player player) {
+        checkNotNull(player, "player");
+        @Nullable Session session = sessions.getIfPresent(new CacheKey(player));
+        if (session != null) {
+            session.resetState(player);
+        }
+    }
+
+    private LinkedList<Factory<? extends Handler>> handlers = new LinkedList<Factory<? extends Handler>>();
+
+    private static final Set<Factory<? extends Handler>> defaultHandlers =
+            new LinkedHashSet<Factory<? extends Handler>>();
+    static {
+        Factory<?>[] factories = {
+            HealFlag.FACTORY,
+            FeedFlag.FACTORY,
+            NotifyEntryFlag.FACTORY,
+            NotifyExitFlag.FACTORY,
+            EntryFlag.FACTORY,
+            ExitFlag.FACTORY,
+            FarewellFlag.FACTORY,
+            GreetingFlag.FACTORY,
+            GameModeFlag.FACTORY,
+            InvincibilityFlag.FACTORY,
+            TimeLockFlag.FACTORY,
+            WeatherLockFlag.FACTORY,
+            GodMode.FACTORY,
+            WaterBreathing.FACTORY
+        };
+        defaultHandlers.addAll(Arrays.asList(factories));
+    }
+
+    /**
+     * Register a handler with the SessionManager.
+     *
+     * You may specify another handler class to ensure your handler is always registered after that class.
+     * If that class is not already registered, this method will return false.
+     *
+     * For example, flags that always act on a player in a region (like {@link HealFlag} and {@link FeedFlag})
+     * should be registered earlier, whereas flags that only take effect when a player leaves the region (like
+     * {@link FarewellFlag} and {@link GreetingFlag}) should be registered after the {@link ExitFlag.Factory}.class handler factory.
+     *
+     * @param factory a factory which takes a session and returns an instance of your handler
+     * @param after the handler factory to insert the first handler after, to ensure a specific order when creating new sessions
+     *
+     * @return {@code true} (as specified by {@link Collection#add})
+     *          {@code false} if {@param after} is not registered, or {@param factory} is null
+     */
+    public boolean registerHandler(Factory<? extends Handler> factory, @Nullable Factory<? extends Handler> after) {
+        if (factory == null) return false;
+        WorldGuardPlugin.inst().getLogger().log(Level.INFO, Messages.text("logs.session-handler-registered",
+                "Registering session handler %1%", factory.getClass().getEnclosingClass().getName()));
+        if (after == null) {
+            handlers.add(factory);
+        } else {
+            int index = handlers.indexOf(after);
+            if (index == -1) return false;
+
+            handlers.add(index, factory); // shifts "after" right one, and everything after "after" right one
+        }
+        return true;
+    }
+
+    /**
+     * Unregister a handler.
+     *
+     * This will prevent it from being added to newly created sessions only. Existing
+     * sessions with the handler will continue to use it.
+     *
+     * Will return false if the handler was not registered to begin with.
+     *
+     * @param factory the handler factory to unregister
+     * @return true if the handler was registered and is now unregistered, false otherwise
+     */
+    public boolean unregisterHandler(Factory<? extends Handler> factory) {
+        if (defaultHandlers.contains(factory)) {
+            WorldGuardPlugin.inst().getLogger().log(Level.WARNING, Messages.text("logs.default-session-handler-unregistered",
+                    "Someone is unregistering a default WorldGuard handler: %1%. This may cause parts of WorldGuard to stop functioning",
+                    factory.getClass().getEnclosingClass().getName()));
+        } else {
+            WorldGuardPlugin.inst().getLogger().log(Level.INFO, Messages.text("logs.session-handler-unregistered",
+                    "Unregistering session handler %1%", factory.getClass().getEnclosingClass().getName()));
+        }
+        return handlers.remove(factory);
+    }
+
+    /**
+     * Create a session for a player.
+     *
+     * @param player The player
+     * @return The new session
+     */
+    private Session createSession(Player player) {
+        Session session = new Session(this);
+        for (Factory<? extends Handler> factory : handlers) {
+            session.register(factory.create(session), defaultHandlers.contains(factory));
+        }
+        session.initialize(player);
+        return session;
+    }
+
+    /**
+     * Get a player's session, if one exists.
+     *
+     * @param player The player
+     * @return The session
+     */
+    @Nullable
+    public Session getIfPresent(Player player) {
+        return sessions.getIfPresent(new CacheKey(player));
+    }
+
+    /**
+     * Get a player's session. A session will be created if there is no
+     * existing session for the player.
+     *
+     * <p>This method can only be called from the main thread. While the
+     * session manager itself is thread-safe, some of the handlers may
+     * require initialization that requires the server main thread.</p>
+     *
+     * @param player The player to get a session for
+     * @return The {@code player}'s session
+     */
+    public Session get(Player player) {
+        return sessions.getUnchecked(new CacheKey(player));
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        invalidateBypassCache(player.getUniqueId());
+        for (World world : plugin.getServer().getWorlds()) {
+            if (plugin.getGlobalStateManager().get(world).disableBypassOnLogin) {
+                disabledBypasses.add(new WorldPlayerTuple(world, player));
+            }
+        }
+        Session session = getIfPresent(player);
+        if (session == null) {
+            get(player);
+        } else {
+            session.resetState(player);
+        }
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        UUID uuid = player.getUniqueId();
+        invalidateBypassCache(uuid);
+        for (WorldPlayerTuple key : disabledBypasses) {
+            if (key.player.equals(uuid)) {
+                disabledBypasses.remove(key);
+            }
+        }
+        Session session = getIfPresent(player);
+        if (session != null) {
+            session.onDisconnect(player);
+            sessions.invalidate(new CacheKey(player));
+        }
+    }
+
+    private void invalidateBypassCache(UUID uuid) {
+        for (WorldPlayerTuple key : bypassCache.asMap().keySet()) {
+            if (key.player.equals(uuid)) {
+                bypassCache.invalidate(key);
+            }
+        }
+    }
+
+    public void shutdown() {
+        for (Player player : BukkitUtil.getOnlinePlayers()) {
+            Session session = getIfPresent(player);
+            if (session != null) {
+                session.onDisconnect(player);
+            }
+        }
+        sessions.invalidateAll();
+        disabledBypasses.clear();
+        bypassCache.invalidateAll();
+    }
+
+    @Override
+    public void run() {
+        for (Player player : BukkitUtil.getOnlinePlayers()) {
+            get(player).tick(player);
+        }
+    }
+
+    private static final class CacheKey {
+        private final WeakReference<Player> playerRef;
+        private final UUID uuid;
+
+        private CacheKey(Player player) {
+            playerRef = new WeakReference<Player>(player);
+            uuid = player.getUniqueId();
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            CacheKey cacheKey = (CacheKey) o;
+            return uuid.equals(cacheKey.uuid);
+
+        }
+
+        @Override
+        public int hashCode() {
+            return uuid.hashCode();
+        }
+    }
+
+}
