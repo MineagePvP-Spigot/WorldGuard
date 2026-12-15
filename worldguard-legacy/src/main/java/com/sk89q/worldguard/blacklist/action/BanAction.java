@@ -45,7 +45,7 @@ public class BanAction implements Action {
 
             if (message != null) {
                 event.getPlayer().ban(Messages.prefixed(Messages.text("blacklist.ban-custom", "Banned: %1%",
-                        String.format(message, event.getTarget().getFriendlyName()))));
+                        RuleMessage.format(message, event.getTarget().getFriendlyName()))));
             } else {
                 event.getPlayer().ban(Messages.prefixed(Messages.text("blacklist.ban", "Banned: You can't %1% %2%",
                         event.getDescription(), event.getTarget().getFriendlyName())));

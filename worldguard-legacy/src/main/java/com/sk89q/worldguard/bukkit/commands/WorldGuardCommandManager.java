@@ -17,6 +17,7 @@ import com.sk89q.bukkit.util.DynamicPluginCommandHelpTopic;
 import com.sk89q.minecraft.util.commands.CommandsManager;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.bukkit.lang.Messages;
+import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.help.HelpMap;
@@ -24,14 +25,26 @@ import org.bukkit.help.HelpTopic;
 
 import java.lang.reflect.Method;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Connects the legacy WorldEdit command map to Bukkit's tab-completion hook. */
 public final class WorldGuardCommandManager extends CommandsManager<CommandSender> implements CommandInspector {
 
+    private static final Pattern EXPLICIT_FLAGS = Pattern.compile("(?:^|[<,\\s])-([a-zA-Z]+)(?=$|[>,\\s])");
     private final WorldGuardPlugin plugin;
 
     public WorldGuardCommandManager(WorldGuardPlugin plugin) {
         this.plugin = plugin;
+    }
+
+    /** Stop the profile on the handler WorldEdit registered for this plugin instance. */
+    public void cancelProfile() {
+        for (Object handler : instances.values()) {
+            if (handler instanceof WorldGuardCommands && ((WorldGuardCommands) handler).cancelProfile()) {
+                return;
+            }
+        }
     }
 
     public static void registerHelpTopics(HelpMap helpMap) {
@@ -106,7 +119,26 @@ public final class WorldGuardCommandManager extends CommandsManager<CommandSende
         int flagsEnd = stock.length() - usage.length();
         String name = command.aliases()[0];
         String arguments = Messages.usage(name, "help." + name + ".arguments", usage);
-        return CommandUtils.formatUsage(stock.substring(0, flagsEnd) + arguments);
+        // Recognize the exact malformed default from older generated lang.yml files.
+        if (name.equals("define") && arguments.equals("<id> <owner1 <owner2 <owners>")) {
+            arguments = usage;
+        }
+
+        arguments = CommandUtils.formatUsage(arguments);
+        String prefix = stock.substring(0, flagsEnd);
+        if (!prefix.startsWith("[-") || !prefix.endsWith("] ")) {
+            return CommandUtils.formatUsage(prefix) + arguments;
+        }
+
+        // WorldEdit prepends all switches even if the localized usage already explains them.
+        String switches = prefix.substring(2, prefix.length() - 2);
+        Matcher explicit = EXPLICIT_FLAGS.matcher(ChatColor.stripColor(arguments));
+        while (explicit.find()) {
+            for (char flag : explicit.group(1).toCharArray()) {
+                switches = switches.replace(String.valueOf(flag), "");
+            }
+        }
+        return switches.isEmpty() ? arguments : "<-" + switches + "> " + arguments;
     }
 
     /** Adapts the legacy command parser's own errors to the WorldGuard language file. */

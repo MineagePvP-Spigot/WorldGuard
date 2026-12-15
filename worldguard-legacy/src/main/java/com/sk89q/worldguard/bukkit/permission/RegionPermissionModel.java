@@ -19,6 +19,7 @@
 
 package com.sk89q.worldguard.bukkit.permission;
 
+import java.util.Locale;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.flags.Flag;
@@ -133,14 +134,14 @@ public class RegionPermissionModel extends AbstractPermissionModel {
     public boolean maySetFlag(ProtectedRegion region, Flag<?> flag) {
         // This is a WTF permission
         return hasPatternPermission(
-                "flag.flags." + flag.getName().toLowerCase(), region);
+                "flag.flags." + flag.getName().toLowerCase(Locale.ROOT), region);
     }
 
     public boolean maySetFlag(ProtectedRegion region, Flag<?> flag, @Nullable String value) {
         String sanitizedValue;
 
         if (value != null) {
-            sanitizedValue = value.trim().toLowerCase().replaceAll("[^a-z0-9]", "");
+            sanitizedValue = value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
             if (sanitizedValue.length() > 20) {
                 sanitizedValue = sanitizedValue.substring(0, 20);
             }
@@ -150,7 +151,7 @@ public class RegionPermissionModel extends AbstractPermissionModel {
 
         // This is a WTF permission
         return hasPatternPermission(
-                "flag.flags." + flag.getName().toLowerCase() + "." + sanitizedValue, region);
+                "flag.flags." + flag.getName().toLowerCase(Locale.ROOT) + "." + sanitizedValue, region);
     }
 
     public boolean mayAddMembers(ProtectedRegion region) {
@@ -182,7 +183,7 @@ public class RegionPermissionModel extends AbstractPermissionModel {
         }
         
         LocalPlayer localPlayer = getPlugin().wrapPlayer((Player) getSender());
-        String idLower = region.getId().toLowerCase();
+        String idLower = region.getId().toLowerCase(Locale.ROOT);
         String effectivePerm;
         
         if (region.isOwner(localPlayer)) {

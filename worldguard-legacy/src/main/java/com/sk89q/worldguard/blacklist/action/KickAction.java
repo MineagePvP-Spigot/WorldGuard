@@ -45,7 +45,7 @@ public class KickAction implements Action {
 
             if (message != null) {
                 event.getPlayer().kick(Messages.prefixed(Messages.text("blacklist.kick-custom", "%1%",
-                        String.format(message, event.getTarget().getFriendlyName()))));
+                        RuleMessage.format(message, event.getTarget().getFriendlyName()))));
             } else {
                 event.getPlayer().kick(Messages.prefixed(Messages.text("blacklist.kick", "You can't %1% %2%",
                         event.getDescription(), event.getTarget().getFriendlyName())));

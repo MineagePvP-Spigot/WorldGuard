@@ -31,8 +31,8 @@ import java.util.*;
 public class BlacklistEntry {
 
     private Blacklist blacklist;
-    private Set<String> ignoreGroups;
-    private Set<String> ignorePermissions;
+    private Set<String> ignoreGroups = Collections.emptySet();
+    private Set<String> ignorePermissions = Collections.emptySet();
     private Map<Class<? extends BlacklistEvent>, List<Action>> actions = new HashMap<Class<? extends BlacklistEvent>, List<Action>>();
 
     private String message;
@@ -67,7 +67,7 @@ public class BlacklistEntry {
     public void setIgnoreGroups(String[] ignoreGroups) {
         Set<String> ignoreGroupsSet = new HashSet<String>();
         for (String group : ignoreGroups) {
-            ignoreGroupsSet.add(group.toLowerCase());
+            ignoreGroupsSet.add(group.toLowerCase(Locale.ROOT));
         }
         this.ignoreGroups = ignoreGroupsSet;
     }
@@ -120,15 +120,15 @@ public class BlacklistEntry {
             return false; // This is the case if the cause is a dispenser, for example
         }
 
-        if (ignoreGroups != null) {
+        if (!ignoreGroups.isEmpty()) {
             for (String group : player.getGroups()) {
-                if (ignoreGroups.contains(group.toLowerCase())) {
+                if (ignoreGroups.contains(group.toLowerCase(Locale.ROOT))) {
                     return true;
                 }
             }
         }
 
-        if (ignorePermissions != null) {
+        if (!ignorePermissions.isEmpty()) {
             for (String perm : ignorePermissions) {
                 if (player.hasPermission(perm)) {
                     return true;

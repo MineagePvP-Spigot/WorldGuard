@@ -19,7 +19,9 @@
 
 package com.sk89q.worldguard.protection.managers.storage.sql;
 
+import com.sk89q.worldguard.bukkit.lang.Messages;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
+import com.sk89q.worldguard.util.Normal;
 import com.sk89q.worldguard.util.io.Closer;
 import com.sk89q.worldguard.util.sql.DataSourceConfig;
 
@@ -42,6 +44,14 @@ class DataUpdater {
     final DataSourceConfig config;
     final int worldId;
     final DomainTableCache domainTableCache;
+    private final Map<String, String> storedIds = new HashMap<String, String>();
+
+    // A legacy SQL ID may be mixed case. Keep its spelling on every write, including
+    // foreign keys and deletions, so an incremental save never creates a second row.
+    String storedId(ProtectedRegion region) {
+        String id = storedIds.get(region.getId());
+        return id != null ? id : region.getId();
+    }
 
     DataUpdater(SQLRegionDatabase regionStore, Connection conn) throws SQLException {
         checkNotNull(regionStore);
@@ -82,14 +92,9 @@ class DataUpdater {
      * @throws SQLException thrown on a fatal SQL error
      */
     private void executeSave(Set<ProtectedRegion> toUpdate, @Nullable Set<ProtectedRegion> toRemove) throws SQLException {
-        Map<String, String> existing = getExistingRegions(); // Map of regions that already exist in the database
-
-        // WARNING: The database uses utf8_bin for its collation, so
-        // we have to remove the exact same ID (it is case-sensitive!)
-
         try {
             conn.setAutoCommit(false);
-
+            Map<String, String> existing = getExistingRegions();
             RegionUpdater updater = new RegionUpdater(this);
             RegionInserter inserter = new RegionInserter(this);
             RegionRemover remover = new RegionRemover(this);
@@ -99,14 +104,11 @@ class DataUpdater {
                     continue;
                 }
 
-                String currentType = existing.get(region.getId());
-
-                // Check if the region
-                if (currentType != null) { // Region exists in the database
-                    existing.remove(region.getId());
-
+                String id = storedId(region);
+                String currentType = existing.remove(id);
+                if (currentType != null) {
                     updater.updateRegionType(region);
-                    remover.removeGeometry(region, currentType);
+                    remover.removeGeometry(id, currentType);
                 } else {
                     inserter.insertRegionType(region);
                 }
@@ -118,7 +120,7 @@ class DataUpdater {
             if (toRemove != null) {
                 List<String> removeNames = new ArrayList<String>();
                 for (ProtectedRegion region : toRemove) {
-                    removeNames.add(region.getId());
+                    removeNames.add(storedId(region));
                 }
                 remover.removeRegionsEntirely(removeNames);
             } else {
@@ -145,6 +147,7 @@ class DataUpdater {
 
     private Map<String, String> getExistingRegions() throws SQLException {
         Map<String, String> existing = new HashMap<String, String>();
+        storedIds.clear();
 
         Closer closer = Closer.create();
         try {
@@ -156,7 +159,15 @@ class DataUpdater {
             ResultSet resultSet = closer.register(stmt.executeQuery());
 
             while (resultSet.next()) {
-                existing.put(resultSet.getString("id"), resultSet.getString("type"));
+                String id = resultSet.getString("id");
+                String type = resultSet.getString("type");
+                if (!"cuboid".equals(type) && !"poly2d".equals(type) && !"global".equals(type)) {
+                    throw new SQLException(Messages.text("region.storage.sql.unknown-region-type", "Unknown type of region in the database: %1%", type));
+                }
+                if (storedIds.put(Normal.normalize(id), id) != null) {
+                    throw SQLRegionDatabase.duplicateId(id);
+                }
+                existing.put(id, type);
             }
 
             return existing;

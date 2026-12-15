@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
-/** Tests whether two closed polygon outlines share an integer block position. */
+/** Exact block intersection and counting for closed polygon outlines. */
 final class BlockIntersection {
 
     private static final BigInteger ONE = BigInteger.ONE;
@@ -71,6 +71,54 @@ final class BlockIntersection {
             start = next;
         }
         return false;
+    }
+
+    /**
+     * Count the same lattice points as contains(), including the boundary. In each
+     * strip between vertices and crossings, span order is constant. Merge touching
+     * spans before counting so shared vertices and retraced edges count only once.
+     * No loop depends on the width, height, or length of the region in blocks.
+     */
+    static int volume(List<BlockVector2D> points, long min, long max, long height) {
+        List<Edge> edges = edges(points, true);
+        SortedSet<Long> cuts = new TreeSet<Long>();
+        cuts.add(min);
+        cuts.add(max + 1);
+        addCuts(edges, Collections.<Edge>emptyList(), min, max, cuts);
+        BigInteger limit = BigInteger.valueOf(Integer.MAX_VALUE / height);
+        BigInteger total = ZERO;
+        long start = min;
+        for (long next : cuts.tailSet(min + 1)) {
+            final long column = start;
+            List<Span> spans = slice(edges, start, next == start + 1);
+            Collections.sort(spans, new Comparator<Span>() {
+                @Override
+                public int compare(Span a, Span b) {
+                    return a.low.compareAt(b.low, column);
+                }
+            });
+            Line low = null;
+            Line high = null;
+            for (Span span : spans) {
+                if (high == null || span.low.compareAt(high, start) > 0) {
+                    if (high != null) {
+                        total = total.add(count(low, high, start, next - 1));
+                    }
+                    low = span.low;
+                    high = span.high;
+                } else if (span.high.compareAt(high, start) > 0) {
+                    high = span.high;
+                }
+            }
+            if (high != null) {
+                total = total.add(count(low, high, start, next - 1));
+            }
+            if (total.compareTo(limit) > 0) {
+                return Integer.MAX_VALUE;
+            }
+            start = next;
+        }
+        return (int) (total.longValue() * height);
     }
 
     private static List<Edge> edges(List<BlockVector2D> points, boolean scanX) {
@@ -170,12 +218,15 @@ final class BlockIntersection {
                     .add(floorDivide(low.at(start).negate(), low.denominator)).signum() >= 0;
         }
 
+        return count(low, high, start, end).signum() > 0;
+    }
+
+    private static BigInteger count(Line low, Line high, long start, long end) {
         // Between cuts, edge order is fixed. Count all lattice positions by
         // summing floor(high) - ceil(low) + 1 without stepping through each block.
         BigInteger columns = BigInteger.valueOf(end - start + 1);
         return columns.add(floorSum(columns, high.denominator, high.slope, high.at(start)))
-                .add(floorSum(columns, low.denominator, low.slope.negate(), low.at(start).negate()))
-                .signum() > 0;
+                .add(floorSum(columns, low.denominator, low.slope.negate(), low.at(start).negate()));
     }
 
     private static BigInteger floorDivide(BigInteger numerator, BigInteger denominator) {

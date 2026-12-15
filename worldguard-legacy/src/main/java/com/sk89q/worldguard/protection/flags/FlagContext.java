@@ -83,10 +83,13 @@ public final class FlagContext {
 
     public Double getUserInputAsDouble() throws InvalidFlagFormat {
         try {
-            return Double.parseDouble(input);
-        } catch (NumberFormatException e) {
-            throw new InvalidFlagFormat(Messages.text("flag-error.number", "Not a number: %1%", input));
+            double value = Double.parseDouble(input);
+            if (DoubleFlag.isFinite(value)) {
+                return value;
+            }
+        } catch (NumberFormatException ignored) {
         }
+        throw new InvalidFlagFormat(Messages.text("flag-error.number", "Not a number: %1%", input));
     }
 
     /**

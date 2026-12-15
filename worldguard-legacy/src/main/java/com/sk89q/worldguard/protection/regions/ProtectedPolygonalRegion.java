@@ -26,7 +26,7 @@ import com.sk89q.worldedit.Vector;
 import java.awt.*;
 import java.awt.geom.Area;
 import java.math.BigInteger;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static com.google.common.base.Preconditions.checkNotNull;
@@ -36,6 +36,8 @@ public class ProtectedPolygonalRegion extends ProtectedRegion {
     private final ImmutableList<BlockVector2D> points;
     private final int minY;
     private final int maxY;
+    // Geometry is immutable. Defer the exact count until an API client needs it.
+    private volatile int cachedVolume = -1;
 
     /**
      * Construct a new instance of this polygonal region.<br>
@@ -78,15 +80,24 @@ public class ProtectedPolygonalRegion extends ProtectedRegion {
      * @param maxY The maximum y coordinate
      */
     private void setMinMaxPoints(List<BlockVector2D> points2D, int minY, int maxY) {
-        checkNotNull(points2D);
-
-        List<Vector> points = new ArrayList<Vector>();
-        int y = minY;
-        for (BlockVector2D point2D : points2D) {
-            points.add(new Vector(point2D.getBlockX(), y, point2D.getBlockZ()));
-            y = maxY;
+        if (points2D.isEmpty()) {
+            throw new IllegalArgumentException("A polygon needs at least one point to compute its bounds");
         }
-        setMinMaxPoints(points);
+        // Compute the horizontal bounds directly, without allocating one extra
+        // 3D vector per vertex. The vertical bounds are independent of point count.
+        int minX = Integer.MAX_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (BlockVector2D point : points2D) {
+            int x = point.getBlockX();
+            int z = point.getBlockZ();
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+        }
+        setMinMaxPoints(Arrays.asList(new Vector(minX, minY, minZ), new Vector(maxX, maxY, maxZ)));
     }
 
     @Override
@@ -192,8 +203,12 @@ public class ProtectedPolygonalRegion extends ProtectedRegion {
 
     @Override
     public int volume() {
-        // TODO: Fix this -- the previous algorithm returned incorrect results, but the current state of this method is even worse
-        return 0;
+        int value = cachedVolume;
+        if (value < 0) {
+            value = BlockIntersection.volume(points, min.getBlockX(), max.getBlockX(),
+                    (long) maxY - minY + 1);
+            cachedVolume = value;
+        }
+        return value;
     }
-
 }

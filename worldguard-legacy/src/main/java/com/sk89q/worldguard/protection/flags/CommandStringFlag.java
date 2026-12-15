@@ -19,6 +19,7 @@
 
 package com.sk89q.worldguard.protection.flags;
 
+import java.util.Locale;
 import org.bukkit.command.CommandSender;
 
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
@@ -43,7 +44,7 @@ public class CommandStringFlag extends Flag<String> {
         if (!input.startsWith("/")) {
             input = "/" + input;
         }
-        return input.toLowerCase();
+        return input.toLowerCase(Locale.ROOT);
     }
 
     @Override

@@ -22,6 +22,7 @@ package com.sk89q.worldguard.protection.managers.storage.sql;
 import com.google.common.collect.Lists;
 import com.sk89q.worldedit.BlockVector;
 import com.sk89q.worldedit.BlockVector2D;
+import com.sk89q.worldguard.protection.managers.storage.RegionDatabaseUtils;
 import com.sk89q.worldguard.protection.regions.GlobalProtectedRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedPolygonalRegion;
@@ -40,6 +41,7 @@ import java.util.List;
  */
 class RegionInserter {
 
+    private final DataUpdater updater;
     private final DataSourceConfig config;
     private final Connection conn;
     private final int worldId;
@@ -48,6 +50,7 @@ class RegionInserter {
     private final List<ProtectedPolygonalRegion> polygons = new ArrayList<ProtectedPolygonalRegion>();
 
     RegionInserter(DataUpdater updater) {
+        this.updater = updater;
         this.config = updater.config;
         this.conn = updater.conn;
         this.worldId = updater.worldId;
@@ -63,7 +66,9 @@ class RegionInserter {
             cuboids.add((ProtectedCuboidRegion) region);
 
         } else if (region instanceof ProtectedPolygonalRegion) {
-            polygons.add((ProtectedPolygonalRegion) region);
+            ProtectedPolygonalRegion polygon = (ProtectedPolygonalRegion) region;
+            RegionDatabaseUtils.checkPolygon(polygon);
+            polygons.add(polygon);
 
         } else if (region instanceof GlobalProtectedRegion) {
             // Nothing special to do about them
@@ -84,7 +89,7 @@ class RegionInserter {
 
             for (List<ProtectedRegion> partition : Lists.partition(all, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedRegion region : partition) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.setInt(2, worldId);
                     stmt.setString(3, SQLRegionDatabase.getRegionTypeName(region));
                     stmt.setInt(4, region.getPriority());
@@ -112,7 +117,7 @@ class RegionInserter {
                     BlockVector min = region.getMinimumPoint();
                     BlockVector max = region.getMaximumPoint();
 
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.setInt(2, min.getBlockZ());
                     stmt.setInt(3, min.getBlockY());
                     stmt.setInt(4, min.getBlockX());
@@ -140,7 +145,7 @@ class RegionInserter {
 
             for (List<ProtectedPolygonalRegion> partition : Lists.partition(polygons, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedPolygonalRegion region : partition) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.setInt(2, region.getMaximumPoint().getBlockY());
                     stmt.setInt(3, region.getMinimumPoint().getBlockY());
                     stmt.addBatch();
@@ -166,7 +171,7 @@ class RegionInserter {
 
             for (ProtectedPolygonalRegion region : polygons) {
                 for (BlockVector2D point : region.getPoints()) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.setInt(2, point.getBlockZ());
                     stmt.setInt(3, point.getBlockX());
                     batch.addBatch();

@@ -67,6 +67,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.PluginManager;
 
 import javax.annotation.Nullable;
+import java.util.Locale;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.logging.Logger;
@@ -176,7 +177,7 @@ public class WorldGuardPlayerListener implements Listener {
         Player player = event.getPlayer();
         ConfigurationManager cfg = plugin.getGlobalStateManager();
 
-        String hostKey = cfg.hostKeys.get(player.getName().toLowerCase());
+        String hostKey = cfg.hostKeys.get(player.getName().toLowerCase(Locale.ROOT));
         if (hostKey != null) {
             String hostname = event.getHostname();
             int colonIndex = hostname.indexOf(':');

@@ -165,6 +165,10 @@ class SQLRegionDatabase implements RegionDatabase {
         return worldId;
     }
 
+    static SQLException duplicateId(String id) {
+        return new SQLException(id + ": " + Messages.text("region.storage.yaml.duplicate-id", "duplicate region ID"));
+    }
+
     /**
      * Get the identifier string for a region's type.
      *
@@ -215,8 +219,8 @@ class SQLRegionDatabase implements RegionDatabase {
 
             try {
                 return loader.load();
-            } catch (SQLException e) {
-                throw new StorageException(Messages.text("region.storage.sql.region-save-failed", "Failed to save the region data to the database"), e);
+            } catch (SQLException | RuntimeException | LinkageError e) {
+                throw new StorageException(Messages.text("region.storage.sql.region-load-failed", "Failed to load region data from the database"), e);
             }
         } finally {
             closer.closeQuietly();

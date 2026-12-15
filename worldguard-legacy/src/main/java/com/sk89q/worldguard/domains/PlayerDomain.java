@@ -22,6 +22,7 @@ package com.sk89q.worldguard.domains;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.util.ChangeTracked;
 
+import java.util.Locale;
 import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
@@ -77,7 +78,7 @@ public class PlayerDomain implements Domain, ChangeTracked {
     public void addPlayer(String name) {
         checkNotNull(name);
         if (!name.trim().isEmpty()) {
-            names.add(name.trim().toLowerCase());
+            names.add(name.trim().toLowerCase(Locale.ROOT));
             setDirty(true);
             // Trim because some names contain spaces (previously valid Minecraft
             // names) and we cannot store these correctly in the SQL storage
@@ -113,7 +114,7 @@ public class PlayerDomain implements Domain, ChangeTracked {
      */
     public void removePlayer(String name) {
         checkNotNull(name);
-        names.remove(name.trim().toLowerCase());
+        names.remove(name.trim().toLowerCase(Locale.ROOT));
         setDirty(true);
     }
 
@@ -143,7 +144,7 @@ public class PlayerDomain implements Domain, ChangeTracked {
     @Override
     public boolean contains(LocalPlayer player) {
         checkNotNull(player);
-        return contains(player.getName().trim().toLowerCase()) || contains(player.getUniqueId());
+        return contains(player.getName().trim().toLowerCase(Locale.ROOT)) || contains(player.getUniqueId());
     }
 
     /**
@@ -173,7 +174,7 @@ public class PlayerDomain implements Domain, ChangeTracked {
     @Override
     public boolean contains(String playerName) {
         checkNotNull(playerName);
-        return names.contains(playerName.trim().toLowerCase());
+        return names.contains(playerName.trim().toLowerCase(Locale.ROOT));
     }
 
     @Override

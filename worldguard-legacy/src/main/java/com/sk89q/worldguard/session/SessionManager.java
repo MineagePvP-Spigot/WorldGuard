@@ -172,7 +172,7 @@ public class SessionManager implements Runnable, Listener {
         }
     }
 
-    private LinkedList<Factory<? extends Handler>> handlers = new LinkedList<Factory<? extends Handler>>();
+    private final LinkedList<Factory<? extends Handler>> handlers = new LinkedList<Factory<? extends Handler>>();
 
     private static final Set<Factory<? extends Handler>> defaultHandlers =
             new LinkedHashSet<Factory<? extends Handler>>();
@@ -214,17 +214,21 @@ public class SessionManager implements Runnable, Listener {
      */
     public boolean registerHandler(Factory<? extends Handler> factory, @Nullable Factory<? extends Handler> after) {
         if (factory == null) return false;
-        WorldGuardPlugin.inst().getLogger().log(Level.INFO, Messages.text("logs.session-handler-registered",
-                "Registering session handler %1%", factory.getClass().getEnclosingClass().getName()));
         if (after == null) {
             handlers.add(factory);
         } else {
             int index = handlers.indexOf(after);
             if (index == -1) return false;
-
-            handlers.add(index, factory); // shifts "after" right one, and everything after "after" right one
+            handlers.add(index + 1, factory);
         }
+        plugin.getLogger().log(Level.INFO, Messages.text("logs.session-handler-registered",
+                "Registering session handler %1%", handlerName(factory)));
         return true;
+    }
+
+    private static String handlerName(Factory<?> factory) {
+        Class<?> enclosing = factory.getClass().getEnclosingClass();
+        return (enclosing == null ? factory.getClass() : enclosing).getName();
     }
 
     /**
@@ -239,15 +243,16 @@ public class SessionManager implements Runnable, Listener {
      * @return true if the handler was registered and is now unregistered, false otherwise
      */
     public boolean unregisterHandler(Factory<? extends Handler> factory) {
+        if (!handlers.remove(factory)) return false;
         if (defaultHandlers.contains(factory)) {
-            WorldGuardPlugin.inst().getLogger().log(Level.WARNING, Messages.text("logs.default-session-handler-unregistered",
+            plugin.getLogger().log(Level.WARNING, Messages.text("logs.default-session-handler-unregistered",
                     "Someone is unregistering a default WorldGuard handler: %1%. This may cause parts of WorldGuard to stop functioning",
-                    factory.getClass().getEnclosingClass().getName()));
+                    handlerName(factory)));
         } else {
-            WorldGuardPlugin.inst().getLogger().log(Level.INFO, Messages.text("logs.session-handler-unregistered",
-                    "Unregistering session handler %1%", factory.getClass().getEnclosingClass().getName()));
+            plugin.getLogger().log(Level.INFO, Messages.text("logs.session-handler-unregistered",
+                    "Unregistering session handler %1%", handlerName(factory)));
         }
-        return handlers.remove(factory);
+        return true;
     }
 
     /**

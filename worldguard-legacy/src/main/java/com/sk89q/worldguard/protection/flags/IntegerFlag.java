@@ -42,7 +42,9 @@ public class IntegerFlag extends Flag<Integer> {
         if (o instanceof Integer) {
             return (Integer) o;
         } else if (o instanceof Number) {
-            return ((Number) o).intValue();
+            Number number = (Number) o;
+            int value = number.intValue();
+            return number.doubleValue() == value ? value : null;
         } else {
             return null;
         }

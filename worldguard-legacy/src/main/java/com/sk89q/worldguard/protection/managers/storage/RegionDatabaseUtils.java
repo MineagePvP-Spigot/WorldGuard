@@ -20,6 +20,7 @@
 package com.sk89q.worldguard.protection.managers.storage;
 
 import com.sk89q.worldguard.bukkit.lang.Messages;
+import com.sk89q.worldguard.protection.regions.ProtectedPolygonalRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion.CircularInheritanceException;
 
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import java.util.UUID;
 import java.util.logging.Logger;
 
 import javax.annotation.Nullable;
@@ -44,6 +46,28 @@ public final class RegionDatabaseUtils {
     private static final Logger log = Logger.getLogger(RegionDatabaseUtils.class.getCanonicalName());
 
     private RegionDatabaseUtils() {
+    }
+
+    /**
+     * Java 8 accepts shortened UUID components and silently pads them with zeroes.
+     * Region files and databases store the full hyphenated form.
+     */
+    public static UUID parseStoredUuid(String value) {
+        UUID id = UUID.fromString(value);
+        if (!id.toString().equalsIgnoreCase(value)) {
+            throw new IllegalArgumentException(value);
+        }
+        return id;
+    }
+
+    /**
+     * Both storage backends require at least three vertices when reading a polygon.
+     */
+    public static void checkPolygon(ProtectedPolygonalRegion polygon) {
+        if (polygon.getPoints().size() < 3) {
+            String reason = Messages.text("region.storage.yaml.expected-polygon-points", "expected at least three valid polygon points");
+            throw new IllegalArgumentException(polygon.getId() + ": " + reason);
+        }
     }
 
     /**

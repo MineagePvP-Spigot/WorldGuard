@@ -62,7 +62,10 @@ find "$temporary_source" -name '*.java' ! -name GodMode.java ! -name WorldGuardC
 
 if [[ -n "$command_book_jar" ]]; then
     "${legacy_javac[@]}" -classpath "$package_dir:$legacy_classpath:$command_book_jar" -d "$package_dir" \
+        "$temporary_source/com/sk89q/worldguard/session/handler/GodMode.java" \
         "$temporary_source/com/sk89q/worldguard/bukkit/listener/WorldGuardCommandBookListener.java"
+else
+    echo "Warning: using stock CommandBook adapters. Set COMMAND_BOOK_JAR for all integration fixes." >&2
 fi
 
 cp -R "$source_dir/worldguard-legacy/src/main/resources/." "$package_dir"

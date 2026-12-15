@@ -37,6 +37,9 @@ import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.util.Vector;
 
+import java.util.HashSet;
+import java.util.Set;
+
 public class PlayerMoveListener implements Listener {
 
     private final WorldGuardPlugin plugin;
@@ -106,29 +109,35 @@ public class PlayerMoveListener implements Listener {
 
             Entity vehicle = player.getVehicle();
             if (vehicle != null) {
-                vehicle.eject();
-
-                Entity current = vehicle;
-                while (current != null) {
-                    current.eject();
-                    vehicle.setVelocity(new Vector());
-                    if (vehicle instanceof LivingEntity) {
-                        vehicle.teleport(override.clone());
-                    } else {
-                        vehicle.teleport(override.clone().add(0, 1, 0));
-                    }
-                    current = current.getVehicle();
-                }
-
+                returnVehicleStack(vehicle, override);
                 player.teleport(override.clone().add(0, 1, 0));
 
                 Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
                     @Override
                     public void run() {
-                        player.teleport(override.clone().add(0, 1, 0));
+                        if (player.isOnline() && !player.isDead() && override.getWorld().equals(player.getWorld())) {
+                            player.teleport(override.clone().add(0, 1, 0));
+                        }
                     }
                 }, 1);
             }
+        }
+    }
+
+    static void returnVehicleStack(Entity vehicle, Location override) {
+        Set<Entity> visited = new HashSet<Entity>();
+        Entity current = vehicle;
+        while (current != null && visited.add(current)) {
+            // Bukkit can detach a rider from its own mount during teleport.
+            Entity parent = current.getVehicle();
+            current.eject();
+            current.setVelocity(new Vector());
+            Location target = override.clone();
+            if (!(current instanceof LivingEntity)) {
+                target.add(0, 1, 0);
+            }
+            current.teleport(target);
+            current = parent;
         }
     }
 

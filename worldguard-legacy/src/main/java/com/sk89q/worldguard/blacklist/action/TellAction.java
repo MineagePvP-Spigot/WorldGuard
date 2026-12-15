@@ -45,7 +45,7 @@ public class TellAction extends RepeatGuardedAction {
         if (event.getPlayer() != null) {
             if (message != null) {
                 event.getPlayer().printRaw(Messages.prefixed(Messages.text("blacklist.tell-custom", "&e%1%",
-                        String.format(message, event.getTarget().getFriendlyName()))));
+                        RuleMessage.format(message, event.getTarget().getFriendlyName()))));
             } else {
                 event.getPlayer().printRaw(Messages.prefixed(Messages.text("blacklist.tell", "&eYou're not allowed to %1% %2%.",
                         event.getDescription(), event.getTarget().getFriendlyName())));

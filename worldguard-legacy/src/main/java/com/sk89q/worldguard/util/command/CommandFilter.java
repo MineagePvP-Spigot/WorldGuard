@@ -22,6 +22,7 @@ package com.sk89q.worldguard.util.command;
 import com.google.common.base.Predicate;
 
 import javax.annotation.Nullable;
+import java.util.Locale;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -64,7 +65,7 @@ public class CommandFilter implements Predicate<String> {
     @SuppressWarnings("StatementWithEmptyBody")
     @Override
     public boolean apply(String command) {
-        command = command.toLowerCase().replaceAll("^/([^ :]*:)?", "/");
+        command = command.toLowerCase(Locale.ROOT).replaceAll("^/([^ :]*:)?", "/");
 
          /*
          * denied      used        allow?

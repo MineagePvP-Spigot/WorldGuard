@@ -60,7 +60,23 @@ public class StringFlag extends Flag<String> {
 
     @Override
     public String parseInput(FlagContext context) throws InvalidFlagFormat {
-        return context.getUserInput().replaceAll("(?!\\\\)\\\\n", "\n").replaceAll("\\\\\\\\n", "\\n");
+        String input = context.getUserInput();
+        if (input.indexOf("\\n") < 0) {
+            return input;
+        }
+        StringBuilder result = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            if (input.startsWith("\\\\n", i)) {
+                result.append("\\n");
+                i += 2;
+            } else if (input.startsWith("\\n", i)) {
+                result.append('\n');
+                i++;
+            } else {
+                result.append(input.charAt(i));
+            }
+        }
+        return result.toString();
     }
 
     @Override

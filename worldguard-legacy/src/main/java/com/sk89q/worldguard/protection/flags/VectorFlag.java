@@ -46,14 +46,14 @@ public class VectorFlag extends Flag<Vector> {
         if ("here".equalsIgnoreCase(input)) {
             return BukkitUtil.toVector(context.getPlayerSender().getLocation());
         } else {
-            String[] split = input.split(",");
+            String[] split = input.split(",", -1);
             if (split.length == 3) {
                 try {
-                    return new Vector(
-                            Double.parseDouble(split[0]),
-                            Double.parseDouble(split[1]),
-                            Double.parseDouble(split[2])
-                    );
+                    Vector vector = finiteVector(Double.parseDouble(split[0]), Double.parseDouble(split[1]),
+                            Double.parseDouble(split[2]));
+                    if (vector != null) {
+                        return vector;
+                    }
                 } catch (NumberFormatException ignored) {
                 }
             }
@@ -71,11 +71,10 @@ public class VectorFlag extends Flag<Vector> {
             Object rawY = map.get("y");
             Object rawZ = map.get("z");
 
-            if (rawX == null || rawY == null || rawZ == null) {
-                return null;
+            if (rawX instanceof Number && rawY instanceof Number && rawZ instanceof Number) {
+                return finiteVector(((Number) rawX).doubleValue(), ((Number) rawY).doubleValue(),
+                        ((Number) rawZ).doubleValue());
             }
-
-            return new Vector(toNumber(rawX), toNumber(rawY), toNumber(rawZ));
         }
 
         return null;
@@ -90,17 +89,8 @@ public class VectorFlag extends Flag<Vector> {
         return vec;
     }
 
-    private double toNumber(Object o) {
-        if (o instanceof Integer) {
-            return (Integer) o;
-        } else if (o instanceof Long) {
-            return (Long) o;
-        } else if (o instanceof Float) {
-            return (Float) o;
-        } else if (o instanceof Double) {
-            return (Double) o;
-        } else {
-            return 0;
-        }
+    private static Vector finiteVector(double x, double y, double z) {
+        return DoubleFlag.isFinite(x) && DoubleFlag.isFinite(y) && DoubleFlag.isFinite(z)
+                ? new Vector(x, y, z) : null;
     }
 }

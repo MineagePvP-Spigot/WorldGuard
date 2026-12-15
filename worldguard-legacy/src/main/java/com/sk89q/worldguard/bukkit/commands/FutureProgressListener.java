@@ -21,26 +21,26 @@ package com.sk89q.worldguard.bukkit.commands;
 
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.bukkit.lang.Messages;
 import org.bukkit.command.CommandSender;
-
-import java.util.Timer;
+import org.bukkit.scheduler.BukkitTask;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
 public class FutureProgressListener implements Runnable {
 
-    private static final Timer timer = new Timer();
-    private static final int MESSAGE_DELAY = 1000;
+    private static final long MESSAGE_DELAY_TICKS = 20L;
 
-    private final MessageTimerTask task;
+    private final BukkitTask task;
 
     public FutureProgressListener(CommandSender sender, String message) {
         checkNotNull(sender);
         checkNotNull(message);
 
-        task = new MessageTimerTask(sender, Messages.text("command.async.progress-format", "&7%1%", message));
-        timer.schedule(task, MESSAGE_DELAY);
+        WorldGuardPlugin plugin = WorldGuardPlugin.inst();
+        MessageTimerTask notice = new MessageTimerTask(sender, Messages.text("command.async.progress-format", "&7%1%", message));
+        task = plugin.getServer().getScheduler().runTaskLater(plugin, notice, MESSAGE_DELAY_TICKS);
     }
 
     @Override
@@ -49,7 +49,9 @@ public class FutureProgressListener implements Runnable {
     }
 
     public static void addProgressListener(ListenableFuture<?> future, CommandSender sender, String message) {
-        future.addListener(new FutureProgressListener(sender, message), MoreExecutors.sameThreadExecutor());
+        if (!future.isDone()) {
+            future.addListener(new FutureProgressListener(sender, message), MoreExecutors.sameThreadExecutor());
+        }
     }
 
 }

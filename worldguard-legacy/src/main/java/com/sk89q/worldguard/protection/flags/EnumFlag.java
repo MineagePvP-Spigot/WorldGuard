@@ -19,6 +19,7 @@
 
 package com.sk89q.worldguard.protection.flags;
 
+import java.util.Locale;
 import com.sk89q.worldguard.bukkit.lang.Messages;
 
 /**
@@ -49,7 +50,7 @@ public class EnumFlag<T extends Enum<T>> extends Flag<T> {
 
     private T findValue(String input) throws IllegalArgumentException {
         if (input != null) {
-            input = input.toUpperCase();
+            input = input.toUpperCase(Locale.ROOT);
         }
 
         try {

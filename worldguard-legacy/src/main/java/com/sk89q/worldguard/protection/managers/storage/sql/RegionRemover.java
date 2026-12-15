@@ -20,7 +20,6 @@
 package com.sk89q.worldguard.protection.managers.storage.sql;
 
 import com.sk89q.worldguard.bukkit.lang.Messages;
-import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.util.io.Closer;
 import com.sk89q.worldguard.util.sql.DataSourceConfig;
 
@@ -50,11 +49,11 @@ class RegionRemover {
         regionQueue.addAll(names);
     }
 
-    public void removeGeometry(ProtectedRegion region, String currentType) {
+    public void removeGeometry(String id, String currentType) {
         if (currentType.equals("cuboid")) {
-            cuboidGeometryQueue.add(region.getId());
+            cuboidGeometryQueue.add(id);
         } else if (currentType.equals("poly2d")) {
-            polygonGeometryQueue.add(region.getId());
+            polygonGeometryQueue.add(id);
         } else if (currentType.equals("global")) {
             // Nothing to do
         } else {

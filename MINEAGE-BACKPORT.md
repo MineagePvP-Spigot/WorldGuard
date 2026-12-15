@@ -70,4 +70,6 @@ TacoSpigot and WineSpigot need `hopper.fire-InventoryMoveItemEvent: true` in the
 
 ## Rebuild
 
-Run `bash build-legacy.sh` with a Java 8 `JAVA_HOME` and the listed dependencies. The script verifies the official WorldGuard 6.2 base JAR, compiles the legacy source, and reuses the original shaded libraries. For a full release build, set `COMMAND_BOOK_JAR=/path/to/commandbook-2.3.jar` to compile the localized CommandBook integration against [CommandBook 2.3](https://maven.enginehub.org/repo/com/sk89q/commandbook/2.3/commandbook-2.3.jar). The source archive includes upstream license and copyright notices.
+Run `bash build-legacy.sh` with a Java 8 `JAVA_HOME` and the listed dependencies. The script verifies the official WorldGuard 6.2 base JAR, compiles the legacy source, and reuses the original shaded libraries. For a full release build, set `COMMAND_BOOK_JAR=/path/to/commandbook-2.3.jar` to compile the localized CommandBook integration and corrected god-mode adapter against [CommandBook 2.3](https://maven.enginehub.org/repo/com/sk89q/commandbook/2.3/commandbook-2.3.jar). The source archive includes upstream license and copyright notices.
+
+See [audit-tests](audit-tests/README.md) to run the Java 8 regression suite against the packaged JAR.

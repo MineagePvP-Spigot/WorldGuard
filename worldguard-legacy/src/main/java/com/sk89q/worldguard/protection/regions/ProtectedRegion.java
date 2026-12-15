@@ -27,6 +27,7 @@ import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.domains.DefaultDomain;
 import com.sk89q.worldguard.protection.flags.Flag;
 import com.sk89q.worldguard.protection.flags.registry.UnknownFlag;
+import com.sk89q.worldguard.protection.managers.storage.RegionDatabaseUtils;
 import com.sk89q.worldguard.util.ChangeTracked;
 import com.sk89q.worldguard.util.Normal;
 
@@ -44,6 +45,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -72,6 +74,9 @@ public abstract class ProtectedRegion implements ChangeTracked, Comparable<Prote
     private final boolean transientRegion;
     private volatile int priority = 0;
     private volatile ProtectedRegion parent;
+    // A temporary ancestor may be reparented without setParent being called
+    // on this child. Track the link that the storage drivers actually serialize.
+    private volatile String collectedParentId;
     private volatile DefaultDomain owners = new DefaultDomain();
     private volatile DefaultDomain members = new DefaultDomain();
     private final AtomicBoolean dirty = new AtomicBoolean(true);
@@ -918,7 +923,14 @@ public abstract class ProtectedRegion implements ChangeTracked, Comparable<Prote
         if (isTransient()) {
             return false;
         }
-        return dirty.get() || owners.isDirty() || members.isDirty() || flags.collectionsChanged();
+        return dirty.get() || owners.isDirty() || members.isDirty() || flags.collectionsChanged()
+                || !Objects.equals(collectedParentId, persistentParentId());
+    }
+
+    @Nullable
+    private String persistentParentId() {
+        ProtectedRegion storedParent = RegionDatabaseUtils.getPersistentParent(this);
+        return storedParent == null ? null : storedParent.getId();
     }
 
     /**
@@ -934,7 +946,10 @@ public abstract class ProtectedRegion implements ChangeTracked, Comparable<Prote
         boolean ownersChanged = owners.getAndClearDirty();
         boolean membersChanged = members.getAndClearDirty();
         boolean collectionsChanged = flags.collectChangedCollections();
-        return changed || ownersChanged || membersChanged || collectionsChanged;
+        String currentParentId = persistentParentId();
+        boolean parentChanged = !Objects.equals(collectedParentId, currentParentId);
+        collectedParentId = currentParentId;
+        return changed || ownersChanged || membersChanged || collectionsChanged || parentChanged;
     }
 
     @Override
@@ -943,6 +958,7 @@ public abstract class ProtectedRegion implements ChangeTracked, Comparable<Prote
         owners.setDirty(dirty);
         members.setDirty(dirty);
         if (!dirty && !isTransient()) {
+            collectedParentId = persistentParentId();
             flags.collectChangedCollections();
         }
     }

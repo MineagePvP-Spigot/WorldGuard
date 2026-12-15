@@ -138,6 +138,10 @@ final class WorldGuardConfigurationFile extends YAMLProcessor {
         return value;
     }
 
+    File sourceFile() {
+        return file;
+    }
+
     private IllegalArgumentException invalid(String path, String expected) {
         return new IllegalArgumentException(Messages.text("console.configuration.invalid-value", "Expected %1% at '%2%' in %3%.", expected, path, file));
     }

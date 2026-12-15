@@ -32,21 +32,20 @@ import org.yaml.snakeyaml.Yaml;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Updates region data that needs to be updated for both inserts and updates.
  */
 class RegionUpdater {
 
-    private static final Logger log = Logger.getLogger(RegionUpdater.class.getCanonicalName());
+    private final DataUpdater updater;
     private final DataSourceConfig config;
     private final Connection conn;
     private final int worldId;
@@ -64,6 +63,7 @@ class RegionUpdater {
     private final List<ProtectedRegion> domainsToReplace = new ArrayList<ProtectedRegion>();
 
     RegionUpdater(DataUpdater updater) {
+        this.updater = updater;
         this.config = updater.config;
         this.conn = updater.conn;
         this.worldId = updater.worldId;
@@ -87,7 +87,7 @@ class RegionUpdater {
     private void addDomain(DefaultDomain domain) {
         //noinspection deprecation
         for (String name : domain.getPlayers()) {
-            userNames.add(name.toLowerCase());
+            userNames.add(name.toLowerCase(Locale.ROOT));
         }
 
         for (UUID uuid : domain.getUniqueIds()) {
@@ -95,7 +95,7 @@ class RegionUpdater {
         }
 
         for (String name : domain.getGroups()) {
-            groupNames.add(name.toLowerCase());
+            groupNames.add(name.toLowerCase(Locale.ROOT));
         }
     }
 
@@ -110,8 +110,8 @@ class RegionUpdater {
             for (List<ProtectedRegion> partition : Lists.partition(parentsToSet, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedRegion region : partition) {
                     ProtectedRegion parent = RegionDatabaseUtils.getPersistentParent(region);
-                    stmt.setString(1, parent == null ? null : parent.getId());
-                    stmt.setString(2, region.getId());
+                    stmt.setString(1, parent == null ? null : updater.storedId(parent));
+                    stmt.setString(2, updater.storedId(region));
                     stmt.addBatch();
                 }
 
@@ -132,7 +132,7 @@ class RegionUpdater {
 
             for (List<ProtectedRegion> partition : Lists.partition(flagsToReplace, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedRegion region : partition) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.addBatch();
                 }
 
@@ -154,7 +154,7 @@ class RegionUpdater {
 
             for (ProtectedRegion region : flagsToReplace) {
                 for (Map.Entry<String, Object> entry : Flags.marshalForStorage(region.getFlags()).entrySet()) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.setString(2, entry.getKey());
                     stmt.setObject(3, yaml.dump(entry.getValue()));
                     batch.addBatch();
@@ -178,7 +178,7 @@ class RegionUpdater {
 
             for (List<ProtectedRegion> partition : Lists.partition(domainsToReplace, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedRegion region : partition) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.addBatch();
                 }
 
@@ -214,24 +214,24 @@ class RegionUpdater {
         for (String name : domain.getPlayers()) {
             Integer id = domainTableCache.getUserNameCache().find(name);
             if (id != null) {
-                stmt.setString(1, region.getId());
+                stmt.setString(1, updater.storedId(region));
                 stmt.setInt(2, id);
                 stmt.setBoolean(3, owner);
                 batch.addBatch();
             } else {
-                log.log(Level.WARNING, Messages.text("region.storage.sql.user-id-missing", "Did not find an ID for the user identified as '%1%'", name));
+                throw new SQLException(Messages.text("region.storage.sql.user-id-missing", "Did not find an ID for the user identified as '%1%'", name));
             }
         }
 
         for (UUID uuid : domain.getUniqueIds()) {
             Integer id = domainTableCache.getUserUuidCache().find(uuid);
             if (id != null) {
-                stmt.setString(1, region.getId());
+                stmt.setString(1, updater.storedId(region));
                 stmt.setInt(2, id);
                 stmt.setBoolean(3, owner);
                 batch.addBatch();
             } else {
-                log.log(Level.WARNING, Messages.text("region.storage.sql.user-uuid-missing", "Did not find an ID for the user identified by '%1%'", uuid));
+                throw new SQLException(Messages.text("region.storage.sql.user-uuid-missing", "Did not find an ID for the user identified by '%1%'", uuid));
             }
         }
     }
@@ -247,7 +247,7 @@ class RegionUpdater {
 
             for (List<ProtectedRegion> partition : Lists.partition(domainsToReplace, StatementBatch.MAX_BATCH_SIZE)) {
                 for (ProtectedRegion region : partition) {
-                    stmt.setString(1, region.getId());
+                    stmt.setString(1, updater.storedId(region));
                     stmt.addBatch();
                 }
 
@@ -282,12 +282,12 @@ class RegionUpdater {
         for (String name : domain.getGroups()) {
             Integer id = domainTableCache.getGroupNameCache().find(name);
             if (id != null) {
-                stmt.setString(1, region.getId());
+                stmt.setString(1, updater.storedId(region));
                 stmt.setInt(2, id);
                 stmt.setBoolean(3, owner);
                 batch.addBatch();
             } else {
-                log.log(Level.WARNING, Messages.text("region.storage.sql.group-id-missing", "Did not find an ID for the group identified as '%1%'", name));
+                throw new SQLException(Messages.text("region.storage.sql.group-id-missing", "Did not find an ID for the group identified as '%1%'", name));
             }
         }
     }
@@ -304,7 +304,7 @@ class RegionUpdater {
                 for (ProtectedRegion region : partition) {
                     stmt.setString(1, SQLRegionDatabase.getRegionTypeName(region));
                     stmt.setInt(2, region.getPriority());
-                    stmt.setString(3, region.getId());
+                    stmt.setString(3, updater.storedId(region));
                     stmt.addBatch();
                 }
 

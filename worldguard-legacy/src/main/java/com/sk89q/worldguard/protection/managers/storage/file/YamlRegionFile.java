@@ -365,6 +365,7 @@ public class YamlRegionFile implements RegionDatabase {
                 nodeMap.put("max", getPointData(cuboid.getMaximumPoint()));
             } else if (region instanceof ProtectedPolygonalRegion) {
                 ProtectedPolygonalRegion poly = (ProtectedPolygonalRegion) region;
+                RegionDatabaseUtils.checkPolygon(poly);
                 nodeMap.put("type", "poly2d");
                 nodeMap.put("min-y", poly.getMinimumPoint().getBlockY());
                 nodeMap.put("max-y", poly.getMaximumPoint().getBlockY());
@@ -456,7 +457,7 @@ public class YamlRegionFile implements RegionDatabase {
 
         for (String stringId : readOptionalList(node, "unique-ids")) {
             try {
-                domain.addPlayer(UUID.fromString(stringId));
+                domain.addPlayer(RegionDatabaseUtils.parseStoredUuid(stringId));
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException(Messages.text("region.storage.yaml.invalid-uuid", "Invalid UUID '%1%'", stringId), e);
             }
@@ -476,11 +477,22 @@ public class YamlRegionFile implements RegionDatabase {
             return Collections.emptyList();
         }
         List<Object> raw = node.getList(key);
-        List<String> values = node.getStringList(key, null);
-        if (raw == null || values == null || values.size() != raw.size()) {
-            throw new IllegalArgumentException(Messages.text("region.storage.yaml.expected-list", "expected a list of values for '%1%'", key));
+        if (raw != null) {
+            List<String> values = new ArrayList<String>(raw.size());
+            for (Object value : raw) {
+                // Preserve legacy scalar names, but never stringify nested YAML as a name.
+                if (!(value instanceof String || value instanceof Number || value instanceof Boolean)) {
+                    throw invalidList(key);
+                }
+                values.add(value.toString());
+            }
+            return values;
         }
-        return values;
+        throw invalidList(key);
+    }
+
+    private IllegalArgumentException invalidList(String key) {
+        return new IllegalArgumentException(Messages.text("region.storage.yaml.expected-list", "expected a list of values for '%1%'", key));
     }
 
     private Map<String, Object> getFlagData(ProtectedRegion region) throws StorageException {

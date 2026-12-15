@@ -58,7 +58,11 @@ public class GodMode extends Handler {
         if (getPlugin().getGlobalStateManager().hasCommandBookGodMode()) {
             GodComponent god = CommandBook.inst().getComponentManager().getComponent(GodComponent.class);
             if (god != null) {
-                god.enableGodMode(player);
+                if (godMode) {
+                    god.enableGodMode(player);
+                } else {
+                    god.disableGodMode(player);
+                }
             }
         }
 

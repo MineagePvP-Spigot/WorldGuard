@@ -19,6 +19,7 @@
 
 package com.sk89q.worldguard.protection.flags;
 
+import java.util.Locale;
 import org.bukkit.entity.EntityType;
 
 /**
@@ -43,7 +44,7 @@ public class EntityTypeFlag extends EnumFlag<EntityType> {
                 return type;
             }
 
-            if (type.name().toLowerCase().startsWith(input.toLowerCase().trim())) {
+            if (type.name().toLowerCase(Locale.ROOT).startsWith(input.toLowerCase(Locale.ROOT).trim())) {
                 lowMatch = type;
             }
         }

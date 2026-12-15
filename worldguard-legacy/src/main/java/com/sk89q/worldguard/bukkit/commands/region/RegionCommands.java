@@ -150,7 +150,7 @@ public final class RegionCommands extends RegionCommandsBase {
      * @throws CommandException any error
      */
     @Command(aliases = {"define", "def", "d", "create"},
-             usage = "<id> <owner1 <owner2 <owners>",
+             usage = "<id> <owners>",
              flags = "ng",
              desc = "Defines a region",
              min = 1)

@@ -31,13 +31,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.logging.Logger;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
@@ -48,8 +48,6 @@ import static com.google.common.base.Preconditions.checkNotNull;
  * @param <V> the type of entry
  */
 abstract class TableCache<V> {
-
-    private static final Logger log = Logger.getLogger(TableCache.class.getCanonicalName());
 
     private static final int MAX_NUMBER_PER_QUERY = 100;
     private static final Object LOCK = new Object();
@@ -101,7 +99,7 @@ abstract class TableCache<V> {
 
     @Nullable
     public Integer find(V object) {
-        return cache.get(object);
+        return cache.get(toKey(object));
     }
 
     /**
@@ -178,7 +176,7 @@ abstract class TableCache<V> {
                         if (generatedKeys.next()) {
                             cache.put(toKey(entry), generatedKeys.getInt(1));
                         } else {
-                            log.warning(Messages.text("region.storage.sql.table-entry-failed", "Could not get the database ID for entry %1%", entry));
+                            throw new SQLException(Messages.text("region.storage.sql.table-entry-failed", "Could not get the database ID for entry %1%", entry));
                         }
                     }
                 } finally {
@@ -208,7 +206,7 @@ abstract class TableCache<V> {
 
         @Override
         protected String toKey(String object) {
-            return object.toLowerCase();
+            return object.toLowerCase(Locale.ROOT);
         }
     }
 
@@ -256,7 +254,7 @@ abstract class TableCache<V> {
 
         @Override
         protected String toKey(String object) {
-            return object.toLowerCase();
+            return object.toLowerCase(Locale.ROOT);
         }
     }
 

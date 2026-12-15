@@ -19,6 +19,7 @@
 
 package com.sk89q.worldguard.bukkit.listener;
 
+import java.util.Locale;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.bukkit.event.block.BreakBlockEvent;
 import com.sk89q.worldguard.bukkit.event.block.PlaceBlockEvent;
@@ -70,8 +71,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final Material material = event.getEffectiveMaterial();
 
-            if (!hasBuildPermission(player, "block." + material.name().toLowerCase() + ".place")
-                    && !hasBuildPermission(player, "block.place." + material.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "block." + material.name().toLowerCase(Locale.ROOT) + ".place")
+                    && !hasBuildPermission(player, "block.place." + material.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -88,8 +89,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final Material material = event.getEffectiveMaterial();
 
-            if (!hasBuildPermission(player, "block." + material.name().toLowerCase() + ".remove")
-                    && !hasBuildPermission(player, "block.remove." + material.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "block." + material.name().toLowerCase(Locale.ROOT) + ".remove")
+                    && !hasBuildPermission(player, "block.remove." + material.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -106,8 +107,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final Material material = event.getEffectiveMaterial();
 
-            if (!hasBuildPermission(player, "block." + material.name().toLowerCase() + ".interact")
-                    && !hasBuildPermission(player, "block.interact." + material.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "block." + material.name().toLowerCase(Locale.ROOT) + ".interact")
+                    && !hasBuildPermission(player, "block.interact." + material.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -124,8 +125,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final EntityType type = event.getEffectiveType();
 
-            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase() + ".place")
-                    && !hasBuildPermission(player, "entity.place." + type.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase(Locale.ROOT) + ".place")
+                    && !hasBuildPermission(player, "entity.place." + type.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -142,8 +143,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final EntityType type = event.getEntity().getType();
 
-            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase() + ".remove")
-                    && !hasBuildPermission(player, "entity.remove." + type.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase(Locale.ROOT) + ".remove")
+                    && !hasBuildPermission(player, "entity.remove." + type.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -160,8 +161,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final EntityType type = event.getEntity().getType();
 
-            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase() + ".interact")
-                    && !hasBuildPermission(player, "entity.interact." + type.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase(Locale.ROOT) + ".interact")
+                    && !hasBuildPermission(player, "entity.interact." + type.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -178,8 +179,8 @@ public class BuildPermissionListener extends AbstractListener {
             final Player player = (Player) rootCause;
             final EntityType type = event.getEntity().getType();
 
-            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase() + ".damage")
-                    && !hasBuildPermission(player, "entity.damage." + type.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "entity." + type.name().toLowerCase(Locale.ROOT) + ".damage")
+                    && !hasBuildPermission(player, "entity.damage." + type.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }
@@ -200,8 +201,8 @@ public class BuildPermissionListener extends AbstractListener {
                 return;
             }
 
-            if (!hasBuildPermission(player, "item." + material.name().toLowerCase() + ".use")
-                    && !hasBuildPermission(player, "item.use." + material.name().toLowerCase())) {
+            if (!hasBuildPermission(player, "item." + material.name().toLowerCase(Locale.ROOT) + ".use")
+                    && !hasBuildPermission(player, "item.use." + material.name().toLowerCase(Locale.ROOT))) {
                 tellErrorMessage(player, event.getWorld());
                 event.setCancelled(true);
             }

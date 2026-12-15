@@ -31,6 +31,7 @@ import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 
 import javax.annotation.Nullable;
 import java.net.URL;
@@ -73,78 +74,56 @@ public final class CommandUtils {
      * @return the new string
      */
     public static String replaceColorMacros(String str) {
-        // TODO: Make this more efficient
-
-        str = str.replace("`r", ChatColor.RED.toString());
-        str = str.replace("`R", ChatColor.DARK_RED.toString());
-
-        str = str.replace("`y", ChatColor.YELLOW.toString());
-        str = str.replace("`Y", ChatColor.GOLD.toString());
-
-        str = str.replace("`g", ChatColor.GREEN.toString());
-        str = str.replace("`G", ChatColor.DARK_GREEN.toString());
-
-        str = str.replace("`c", ChatColor.AQUA.toString());
-        str = str.replace("`C", ChatColor.DARK_AQUA.toString());
-
-        str = str.replace("`b", ChatColor.BLUE.toString());
-        str = str.replace("`B", ChatColor.DARK_BLUE.toString());
-
-        str = str.replace("`p", ChatColor.LIGHT_PURPLE.toString());
-        str = str.replace("`P", ChatColor.DARK_PURPLE.toString());
-
-        str = str.replace("`0", ChatColor.BLACK.toString());
-        str = str.replace("`1", ChatColor.DARK_GRAY.toString());
-        str = str.replace("`2", ChatColor.GRAY.toString());
-        str = str.replace("`w", ChatColor.WHITE.toString());
-
-        str = str.replace("`k", ChatColor.MAGIC.toString());
-
-        str = str.replace("`l", ChatColor.BOLD.toString());
-        str = str.replace("`m", ChatColor.STRIKETHROUGH.toString());
-        str = str.replace("`n", ChatColor.UNDERLINE.toString());
-        str = str.replace("`o", ChatColor.ITALIC.toString());
-
-        str = str.replace("`x", ChatColor.RESET.toString());
-
-        // MC classic
-
-        str = str.replace("&c", ChatColor.RED.toString());
-        str = str.replace("&4", ChatColor.DARK_RED.toString());
-
-        str = str.replace("&e", ChatColor.YELLOW.toString());
-        str = str.replace("&6", ChatColor.GOLD.toString());
-
-        str = str.replace("&a", ChatColor.GREEN.toString());
-        str = str.replace("&2", ChatColor.DARK_GREEN.toString());
-
-        str = str.replace("&b", ChatColor.AQUA.toString());
-        str = str.replace("&3", ChatColor.DARK_AQUA.toString());
-
-        str = str.replace("&9", ChatColor.BLUE.toString());
-        str = str.replace("&1", ChatColor.DARK_BLUE.toString());
-
-        str = str.replace("&d", ChatColor.LIGHT_PURPLE.toString());
-        str = str.replace("&5", ChatColor.DARK_PURPLE.toString());
-
-        str = str.replace("&0", ChatColor.BLACK.toString());
-        str = str.replace("&8", ChatColor.DARK_GRAY.toString());
-        str = str.replace("&7", ChatColor.GRAY.toString());
-        str = str.replace("&f", ChatColor.WHITE.toString());
-
-        str = str.replace("&k", ChatColor.MAGIC.toString());
-
-        str = str.replace("&l", ChatColor.BOLD.toString());
-        str = str.replace("&m", ChatColor.STRIKETHROUGH.toString());
-        str = str.replace("&n", ChatColor.UNDERLINE.toString());
-        str = str.replace("&o", ChatColor.ITALIC.toString());
-
-        str = str.replace("&x", ChatColor.RESET.toString());
-        str = str.replace("&r", ChatColor.RESET.toString());
-
-        return str;
+        StringBuilder result = null;
+        int copied = 0;
+        for (int i = 0; i + 1 < str.length(); i++) {
+            char marker = str.charAt(i);
+            if (marker != '&' && marker != '`') {
+                continue;
+            }
+            char code = str.charAt(i + 1);
+            ChatColor color = marker == '`' ? legacyColor(code)
+                    : code == 'x' ? ChatColor.RESET : ChatColor.getByChar(code);
+            if (color == null) {
+                continue;
+            }
+            if (result == null) {
+                result = new StringBuilder(str.length());
+            }
+            result.append(str, copied, i).append(color);
+            copied = i + 2;
+            i++;
+        }
+        return result == null ? str : result.append(str, copied, str.length()).toString();
     }
 
+    private static ChatColor legacyColor(char code) {
+        switch (code) {
+            case 'r': return ChatColor.RED;
+            case 'R': return ChatColor.DARK_RED;
+            case 'y': return ChatColor.YELLOW;
+            case 'Y': return ChatColor.GOLD;
+            case 'g': return ChatColor.GREEN;
+            case 'G': return ChatColor.DARK_GREEN;
+            case 'c': return ChatColor.AQUA;
+            case 'C': return ChatColor.DARK_AQUA;
+            case 'b': return ChatColor.BLUE;
+            case 'B': return ChatColor.DARK_BLUE;
+            case 'p': return ChatColor.LIGHT_PURPLE;
+            case 'P': return ChatColor.DARK_PURPLE;
+            case '0': return ChatColor.BLACK;
+            case '1': return ChatColor.DARK_GRAY;
+            case '2': return ChatColor.GRAY;
+            case 'w': return ChatColor.WHITE;
+            case 'k': return ChatColor.MAGIC;
+            case 'l': return ChatColor.BOLD;
+            case 'm': return ChatColor.STRIKETHROUGH;
+            case 'n': return ChatColor.UNDERLINE;
+            case 'o': return ChatColor.ITALIC;
+            case 'x': return ChatColor.RESET;
+            default: return null;
+        }
+    }
 
     /**
      * Get the name of the given owner object.
@@ -214,7 +193,22 @@ public final class CommandUtils {
         });
     }
 
-    private static void pastebin(WorldGuardPlugin plugin, final CommandSender sender, String content, final Function<URL, String> response) {
+    /** Return asynchronous command feedback to Bukkit without blocking the worker during shutdown. */
+    static void sendOnServer(WorldGuardPlugin plugin, CommandSender sender, String message) {
+        if (plugin.isStopping() || !plugin.isEnabled()) {
+            return;
+        }
+        try {
+            plugin.getServer().getScheduler().runTask(plugin, new MessageTimerTask(sender, message));
+        } catch (IllegalPluginAccessException e) {
+            // The plugin can be disabled between the guard above and the scheduler call.
+            if (!plugin.isStopping() && plugin.isEnabled()) {
+                throw e;
+            }
+        }
+    }
+
+    private static void pastebin(final WorldGuardPlugin plugin, final CommandSender sender, String content, final Function<URL, String> response) {
         ListenableFuture<URL> future = new EngineHubPaste().paste(content);
 
         AsyncCommandHelper.wrap(future, plugin, sender)
@@ -224,13 +218,13 @@ public final class CommandUtils {
         Futures.addCallback(future, new FutureCallback<URL>() {
             @Override
             public void onSuccess(URL url) {
-                sender.sendMessage(Messages.prefixed(response.apply(url)));
+                sendOnServer(plugin, sender, response.apply(url));
             }
 
             @Override
             public void onFailure(Throwable throwable) {
                 log.log(Level.WARNING, Messages.text("command.pastebin.log-failed", "Failed to submit pastebin"), throwable);
-                sender.sendMessage(Messages.prefixed(Messages.text("command.pastebin.failed", "&cFailed to submit to a pastebin. Please see console for the error.")));
+                sendOnServer(plugin, sender, Messages.text("command.pastebin.failed", "&cFailed to submit to a pastebin. Please see console for the error."));
             }
         });
     }

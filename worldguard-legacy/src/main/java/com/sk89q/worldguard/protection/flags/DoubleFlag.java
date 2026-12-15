@@ -39,13 +39,15 @@ public class DoubleFlag extends Flag<Double> {
 
     @Override
     public Double unmarshal(Object o) {
-        if (o instanceof Double) {
-            return (Double) o;
-        } else if (o instanceof Number) {
-            return ((Number) o).doubleValue();
-        } else {
-            return null;
+        if (o instanceof Number) {
+            double number = ((Number) o).doubleValue();
+            return isFinite(number) ? number : null;
         }
+        return null;
+    }
+
+    static boolean isFinite(double number) {
+        return !Double.isNaN(number) && !Double.isInfinite(number);
     }
 
     @Override

@@ -22,6 +22,7 @@ package com.sk89q.worldguard.util;
 import javax.annotation.Nullable;
 import java.text.Normalizer;
 import java.text.Normalizer.Form;
+import java.util.Locale;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
@@ -77,7 +78,7 @@ public final class Normal {
      * @return the normalized string
      */
     public static String normalize(String name) {
-        return Normalizer.normalize(name.toLowerCase(), Form.NFC);
+        return Normalizer.normalize(name.toLowerCase(Locale.ROOT), Form.NFC);
     }
 
     /**

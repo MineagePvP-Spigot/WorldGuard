@@ -103,13 +103,15 @@ public class HashMapIndex extends AbstractRegionIndex implements ConcurrentRegio
                     }
                 }
 
-                // Persist deletion of the previous spelling when the ID changes.
-                if (!existing.getId().equals(region.getId())) {
+                // A temporary replacement cannot overwrite the previous entry on disk.
+                if (!existing.isTransient() && (region.isTransient() || !existing.getId().equals(region.getId()))) {
                     removed.add(existing);
                 }
             }
 
-            removed.remove(region);
+            if (!region.isTransient()) {
+                removed.remove(region);
+            }
         }
     }
 
@@ -199,7 +201,11 @@ public class HashMapIndex extends AbstractRegionIndex implements ConcurrentRegio
                 }
             }
 
-            this.removed.addAll(removedSet);
+            for (ProtectedRegion deleted : removedSet) {
+                if (!deleted.isTransient()) {
+                    this.removed.add(deleted);
+                }
+            }
 
             rebuildIndex();
         }

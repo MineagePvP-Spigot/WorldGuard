@@ -48,6 +48,10 @@ public class NotifyExitFlag extends FlagValueChangeHandler<Boolean> {
 
     @Override
     protected boolean onSetValue(Player player, Location from, Location to, ApplicableRegionSet toSet, Boolean currentValue, Boolean lastValue, MoveType moveType) {
+        // A higher-priority region can explicitly turn notifications off.
+        if (Boolean.FALSE.equals(currentValue)) {
+            return onAbsentValue(player, from, to, toSet, lastValue, moveType);
+        }
         return true;
     }
 

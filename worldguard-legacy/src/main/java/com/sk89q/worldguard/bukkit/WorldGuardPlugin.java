@@ -298,6 +298,8 @@ public class WorldGuardPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         stopping = true;
+        // A CPU profile can run for ten minutes. Only cancel that timer, leaving saves to drain below.
+        commands.cancelProfile();
         borderPreview.stop();
         executorService.shutdown();
 
@@ -638,7 +640,7 @@ public class WorldGuardPlugin extends JavaPlugin {
     public List<Player> matchPlayerNames(String filter) {
         Collection<? extends Player> players = BukkitUtil.getOnlinePlayers();
 
-        filter = filter.toLowerCase();
+        filter = filter.toLowerCase(Locale.ROOT);
 
         // Allow exact name matching
         if (filter.charAt(0) == '@' && filter.length() >= 2) {
@@ -660,7 +662,7 @@ public class WorldGuardPlugin extends JavaPlugin {
             List<Player> list = new ArrayList<Player>();
 
             for (Player player : players) {
-                if (player.getName().toLowerCase().contains(filter)) {
+                if (player.getName().toLowerCase(Locale.ROOT).contains(filter)) {
                     list.add(player);
                 }
             }
@@ -672,7 +674,7 @@ public class WorldGuardPlugin extends JavaPlugin {
             List<Player> list = new ArrayList<Player>();
 
             for (Player player : players) {
-                if (player.getName().toLowerCase().startsWith(filter)) {
+                if (player.getName().toLowerCase(Locale.ROOT).startsWith(filter)) {
                     list.add(player);
                 }
             }

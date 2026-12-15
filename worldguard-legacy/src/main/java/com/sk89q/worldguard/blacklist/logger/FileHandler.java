@@ -29,12 +29,13 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.Locale;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.LinkedHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -42,13 +43,13 @@ import java.util.regex.Pattern;
 
 public class FileHandler implements LoggerHandler {
 
-    private static Pattern pattern = Pattern.compile("%.");
-    private static SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern pattern = Pattern.compile("%.");
+    private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
 
     private int cacheSize = 10;
     private String pathPattern;
     private String worldName;
-    private TreeMap<String,LogFileWriter> writers = new TreeMap<String,LogFileWriter>();
+    private final Map<String, LogFileWriter> writers = new LinkedHashMap<String, LogFileWriter>(16, 0.75f, true);
     
     private final Logger logger;
 
@@ -100,37 +101,37 @@ public class FileHandler implements LoggerHandler {
             String group = m.group();
             String rep = "?";
 
-            if (group.matches("%%")) {
+            if (group.equals("%%")) {
                 rep = "%";
-            } else if (group.matches("%u")) {
-                rep = playerName.toLowerCase().replaceAll("[^A-Za-z0-9_]", "_");
+            } else if (group.equals("%u")) {
+                rep = playerName.toLowerCase(Locale.ROOT).replaceAll("[^A-Za-z0-9_]", "_");
                 if (rep.length() > 32) { // Actual max length is 16
                     rep = rep.substring(0, 32);
                 }
 
-            }else if (group.matches("%w")) {
-                rep = worldName.toLowerCase().replaceAll("[^A-Za-z0-9_]", "_");
+            } else if (group.equals("%w")) {
+                rep = worldName.toLowerCase(Locale.ROOT).replaceAll("[^A-Za-z0-9_]", "_");
                 if (rep.length() > 32) { // Actual max length is 16
                     rep = rep.substring(0, 32);
                 }
 
             // Date and time
-            } else if (group.matches("%Y")) {
+            } else if (group.equals("%Y")) {
                 rep = String.valueOf(calendar.get(Calendar.YEAR));
-            } else if (group.matches("%m")) {
-                rep = String.format("%02d", calendar.get(Calendar.MONTH));
-            } else if (group.matches("%d")) {
-                rep = String.format("%02d", calendar.get(Calendar.DAY_OF_MONTH));
-            } else if (group.matches("%W")) {
-                rep = String.format("%02d", calendar.get(Calendar.WEEK_OF_YEAR));
-            } else if (group.matches("%H")) {
-                rep = String.format("%02d", calendar.get(Calendar.HOUR_OF_DAY));
-            } else if (group.matches("%h")) {
-                rep = String.format("%02d", calendar.get(Calendar.HOUR));
-            } else if (group.matches("%i")) {
-                rep = String.format("%02d", calendar.get(Calendar.MINUTE));
-            } else if (group.matches("%s")) {
-                rep = String.format("%02d", calendar.get(Calendar.SECOND));
+            } else if (group.equals("%m")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.MONTH) + 1);
+            } else if (group.equals("%d")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.DAY_OF_MONTH));
+            } else if (group.equals("%W")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.WEEK_OF_YEAR));
+            } else if (group.equals("%H")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.HOUR_OF_DAY));
+            } else if (group.equals("%h")) {
+                rep = String.format(Locale.ROOT, "%02d", (calendar.get(Calendar.HOUR) + 11) % 12 + 1);
+            } else if (group.equals("%i")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.MINUTE));
+            } else if (group.equals("%s")) {
+                rep = String.format(Locale.ROOT, "%02d", calendar.get(Calendar.SECOND));
             }
 
             m.appendReplacement(buffer, rep);
@@ -148,7 +149,7 @@ public class FileHandler implements LoggerHandler {
      * @param message The message to log
      * @param comment The comment associated with the logged event
      */
-    private void log(String causeName, String message, String comment) {
+    private synchronized void log(String causeName, String message, String comment) {
         String path = buildPath(causeName);
         try {
             String date = dateFormat.format(new Date());
@@ -168,7 +169,8 @@ public class FileHandler implements LoggerHandler {
                     writer.updateLastUse();
                     return;
                 } catch (IOException e) {
-                    // Failed initial rewrite... let's re-open
+                    writers.remove(path);
+                    closeWriter(writer);
                 }
             }
 
@@ -179,34 +181,21 @@ public class FileHandler implements LoggerHandler {
                 parent.mkdirs();
             }
 
-            FileWriter stream = new FileWriter(path, true);
-            BufferedWriter out = new BufferedWriter(stream);
-            out.write(line);
-            out.flush();
+            BufferedWriter out = new BufferedWriter(new FileWriter(file, true));
             writer = new LogFileWriter(path, out);
-            writers.put(path, writer);
-
-            // Check to make sure our cache doesn't get too big!
-            if (writers.size() > cacheSize) {
-                Iterator<Map.Entry<String,LogFileWriter>> it =
-                        writers.entrySet().iterator();
-
-                // Remove some entries
-                for (; it.hasNext(); ) {
-                    Map.Entry<String,LogFileWriter> entry = it.next();
-                    try {
-                        entry.getValue().getWriter().close();
-                    } catch (IOException ignore) {
-                    }
-                    it.remove();
-
-                    // Trimmed enough
-                    if (writers.size() <= cacheSize) {
-                        break;
-                    }
-                }
+            try {
+                out.write(line);
+                out.flush();
+            } catch (IOException e) {
+                closeWriter(writer);
+                throw e;
             }
-
+            writers.put(path, writer);
+            if (writers.size() > cacheSize) {
+                Iterator<LogFileWriter> entries = writers.values().iterator();
+                closeWriter(entries.next());
+                entries.remove();
+            }
         } catch (IOException e) {
             logger.log(Level.WARNING, Messages.text("blacklist.logs.file-write-error", "Failed to log blacklist event to '%1%': %2%", path, e.getMessage()));
         }
@@ -232,16 +221,18 @@ public class FileHandler implements LoggerHandler {
         logEvent(event, event.getDescription(), event.getTarget(), event.getPosition(), comment);
     }
 
-    @Override
-    public void close() {
-        for (Map.Entry<String,LogFileWriter> entry : writers.entrySet()) {
-            try {
-                entry.getValue().getWriter().close();
-            } catch (IOException ignore) {
-            }
+    private static void closeWriter(LogFileWriter writer) {
+        try {
+            writer.getWriter().close();
+        } catch (IOException ignored) {
         }
-
-        writers.clear();
     }
 
+    @Override
+    public synchronized void close() {
+        for (LogFileWriter writer : writers.values()) {
+            closeWriter(writer);
+        }
+        writers.clear();
+    }
 }

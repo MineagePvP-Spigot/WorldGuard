@@ -38,6 +38,7 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -161,10 +162,7 @@ public class ConfigurationManager {
         migrateRegionsToUuid = config.getBoolean("regions.uuid-migration.perform-on-next-start", true);
         keepUnresolvedNames = config.getBoolean("regions.uuid-migration.keep-names-that-lack-uuids", true);
         try {
-            borderParticle = BorderParticle.parse(
-                    config.getString("regions.border-preview.particle", "REDSTONE"),
-                    config.getString("regions.border-preview.material", "STONE"),
-                    config.getInt("regions.border-preview.material-data", 0));
+            borderParticle = readBorderParticle(config);
         } catch (IllegalArgumentException e) {
             String error = Messages.text("console.border.invalid-particle", "Invalid region border particle settings: %1%", e.getMessage());
             if (staging) {
@@ -193,7 +191,7 @@ public class ConfigurationManager {
             for (Map.Entry<?, ?> entry : keys.entrySet()) {
                 String key = String.valueOf(entry.getKey());
                 String value = String.valueOf(entry.getValue());
-                hostKeys.put(key.toLowerCase(), value);
+                hostKeys.put(key.toLowerCase(Locale.ROOT), value);
             }
         }
 
@@ -285,6 +283,16 @@ public class ConfigurationManager {
                 && original.getUsername().equals(candidate.getUsername())
                 && original.getPassword().equals(candidate.getPassword())
                 && original.getTablePrefix().equals(candidate.getTablePrefix());
+    }
+
+    static BorderParticle readBorderParticle(YAMLProcessor settings) {
+        // The defaulted YAML getters insert missing keys. Keep legacy material
+        // overrides readable without putting them back on the next config save.
+        String material = settings.getString("regions.border-preview.material");
+        String dataKey = "regions.border-preview.material-data";
+        int data = settings.getProperty(dataKey) == null ? 0 : settings.getInt(dataKey, 0);
+        return BorderParticle.parse(settings.getString("regions.border-preview.particle", "REDSTONE"),
+                material == null ? "STONE" : material, data);
     }
 
     public BorderParticle getBorderParticle() {

@@ -22,6 +22,7 @@ package com.sk89q.worldguard.domains;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.util.ChangeTracked;
 
+import java.util.Locale;
 import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
@@ -74,7 +75,7 @@ public class GroupDomain implements Domain, ChangeTracked {
     public void addGroup(String name) {
         checkNotNull(name);
         if (!name.trim().isEmpty()) {
-            groups.add(name.trim().toLowerCase());
+            groups.add(name.trim().toLowerCase(Locale.ROOT));
             setDirty(true);
         }
     }
@@ -86,7 +87,7 @@ public class GroupDomain implements Domain, ChangeTracked {
      */
     public void removeGroup(String name) {
         checkNotNull(name);
-        groups.remove(name.trim().toLowerCase());
+        groups.remove(name.trim().toLowerCase(Locale.ROOT));
         setDirty(true);
     }
 

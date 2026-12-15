@@ -49,15 +49,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
-import java.util.UUID;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
 class DataLoader {
-
-    private static final Logger log = Logger.getLogger(DataLoader.class.getCanonicalName());
 
     final Connection conn;
     final DataSourceConfig config;
@@ -78,147 +73,106 @@ class DataLoader {
     }
 
     public Set<ProtectedRegion> load() throws SQLException {
-        loadCuboids();
-        loadPolygons();
-        loadGlobals();
+        Set<ProtectedRegion> regions = loadRegions(loadPoints());
+        for (Entry<ProtectedRegion, String> entry : parentSets.entrySet()) {
+            ProtectedRegion child = entry.getKey();
+            ProtectedRegion parent = loaded.get(entry.getValue());
+            if (parent == null) {
+                throw new SQLException(Messages.text("region.storage.parents.unknown", "Unknown region parent: %1%", entry.getValue()));
+            }
+            try {
+                child.setParent(parent);
+            } catch (ProtectedRegion.CircularInheritanceException e) {
+                throw new SQLException(Messages.text("region.storage.parents.cycle", "Circular inheritance detected! Can't set the parent of '%1%' to parent '%2%'", child.getId(), parent.getId()), e);
+            }
+        }
 
         loadFlags();
         loadDomainUsers();
         loadDomainGroups();
-
-        RegionDatabaseUtils.relinkParents(loaded, parentSets);
-
-        return new HashSet<ProtectedRegion>(loaded.values());
+        return regions;
     }
 
-    private void loadCuboids() throws SQLException {
+    private ListMultimap<String, BlockVector2D> loadPoints() throws SQLException {
+        ListMultimap<String, BlockVector2D> points = ArrayListMultimap.create();
         Closer closer = Closer.create();
         try {
             PreparedStatement stmt = closer.register(conn.prepareStatement(
-                    "SELECT g.min_z, g.min_y, g.min_x, " +
-                    "       g.max_z, g.max_y, g.max_x, " +
-                    "       r.id, r.priority, p.id AS parent " +
-                    "FROM " + config.getTablePrefix() + "region_cuboid AS g " +
-                    "LEFT JOIN " + config.getTablePrefix() + "region AS r " +
-                    "          ON (g.region_id = r.id AND g.world_id = r.world_id) " +
-                    "LEFT JOIN " + config.getTablePrefix() + "region AS p " +
-                    "          ON (r.parent = p.id AND r.world_id = p.world_id) " +
+                    "SELECT region_id, x, z FROM " + config.getTablePrefix() + "region_poly2d_point " +
+                    "WHERE world_id = " + worldId + " ORDER BY id"));
+            ResultSet rs = closer.register(stmt.executeQuery());
+            while (rs.next()) {
+                points.put(rs.getString("region_id"), new BlockVector2D(rs.getInt("x"), rs.getInt("z")));
+            }
+            return points;
+        } finally {
+            closer.closeQuietly();
+        }
+    }
+
+    // Read every region, including rows with unrecognized types or missing geometry.
+    // The raw parent field also lets us distinguish a missing parent from no parent.
+    private Set<ProtectedRegion> loadRegions(ListMultimap<String, BlockVector2D> points) throws SQLException {
+        Set<ProtectedRegion> regions = new HashSet<ProtectedRegion>();
+        String prefix = config.getTablePrefix();
+        Closer closer = Closer.create();
+        try {
+            PreparedStatement stmt = closer.register(conn.prepareStatement(
+                    "SELECT r.id, r.type, r.priority, r.parent, " +
+                    "       c.region_id AS cuboid_id, c.min_x, c.min_y, c.min_z, c.max_x, c.max_y, c.max_z, " +
+                    "       p.region_id AS polygon_id, p.min_y AS poly_min_y, p.max_y AS poly_max_y " +
+                    "FROM " + prefix + "region AS r " +
+                    "LEFT JOIN " + prefix + "region_cuboid AS c ON c.region_id = r.id AND c.world_id = r.world_id " +
+                    "LEFT JOIN " + prefix + "region_poly2d AS p ON p.region_id = r.id AND p.world_id = r.world_id " +
                     "WHERE r.world_id = " + worldId));
-
             ResultSet rs = closer.register(stmt.executeQuery());
-
-            while (rs.next()) {
-                Vector pt1 = new Vector(rs.getInt("min_x"), rs.getInt("min_y"), rs.getInt("min_z"));
-                Vector pt2 = new Vector(rs.getInt("max_x"), rs.getInt("max_y"), rs.getInt("max_z"));
-
-                BlockVector min = Vector.getMinimum(pt1, pt2).toBlockVector();
-                BlockVector max = Vector.getMaximum(pt1, pt2).toBlockVector();
-                ProtectedRegion region = new ProtectedCuboidRegion(rs.getString("id"), min, max);
-
-                region.setPriority(rs.getInt("priority"));
-
-                loaded.put(rs.getString("id"), region);
-
-                String parentId = rs.getString("parent");
-                if (parentId != null) {
-                    parentSets.put(region, parentId);
-                }
-            }
-        } finally {
-            closer.closeQuietly();
-        }
-    }
-
-    private void loadGlobals() throws SQLException {
-        Closer closer = Closer.create();
-        try {
-            PreparedStatement stmt = closer.register(conn.prepareStatement(
-                    "SELECT r.id, r.priority, p.id AS parent " +
-                    "FROM " + config.getTablePrefix() + "region AS r " +
-                    "LEFT JOIN " + config.getTablePrefix() + "region AS p " +
-                    "          ON (r.parent = p.id AND r.world_id = p.world_id) " +
-                    "WHERE r.type = 'global' AND r.world_id = " + worldId));
-
-            ResultSet rs = closer.register(stmt.executeQuery());
-
-            while (rs.next()) {
-                ProtectedRegion region = new GlobalProtectedRegion(rs.getString("id"));
-
-                region.setPriority(rs.getInt("priority"));
-
-                loaded.put(rs.getString("id"), region);
-
-                String parentId = rs.getString("parent");
-                if (parentId != null) {
-                    parentSets.put(region, parentId);
-                }
-            }
-        } finally {
-            closer.closeQuietly();
-        }
-    }
-
-    private void loadPolygons() throws SQLException {
-        ListMultimap<String, BlockVector2D> pointsCache = ArrayListMultimap.create();
-
-        // First get all the vertices and store them in memory
-        Closer closer = Closer.create();
-        try {
-            PreparedStatement stmt = closer.register(conn.prepareStatement(
-                    "SELECT region_id, x, z " +
-                    "FROM " + config.getTablePrefix() + "region_poly2d_point " +
-                    "WHERE world_id = " + worldId));
-
-            ResultSet rs = closer.register(stmt.executeQuery());
-
-            while (rs.next()) {
-                pointsCache.put(rs.getString("region_id"), new BlockVector2D(rs.getInt("x"), rs.getInt("z")));
-            }
-        } finally {
-            closer.closeQuietly();
-        }
-
-        // Now we pull the regions themselves
-        closer = Closer.create();
-        try {
-            PreparedStatement stmt = closer.register(conn.prepareStatement(
-                    "SELECT g.min_y, g.max_y, r.id, r.priority, p.id AS parent " +
-                    "FROM " + config.getTablePrefix() + "region_poly2d AS g " +
-                    "LEFT JOIN " + config.getTablePrefix() + "region AS r " +
-                    "          ON (g.region_id = r.id AND g.world_id = r.world_id) " +
-                    "LEFT JOIN " + config.getTablePrefix() + "region AS p " +
-                    "          ON (r.parent = p.id AND r.world_id = p.world_id) " +
-                    "WHERE r.world_id = " + worldId
-            ));
-
-            ResultSet rs = closer.register(stmt.executeQuery());
-
             while (rs.next()) {
                 String id = rs.getString("id");
-
-                // Get the points from the cache
-                List<BlockVector2D> points = pointsCache.get(id);
-
-                if (points.size() < 3) {
-                    log.log(Level.WARNING, Messages.text("region.storage.sql.bad-polygon", "Invalid polygonal region '%1%': region has %2% point(s) (less than the required 3). Skipping this region.", id, points.size()));
-                    continue;
-                }
-
-                Integer minY = rs.getInt("min_y");
-                Integer maxY = rs.getInt("max_y");
-
-                ProtectedRegion region = new ProtectedPolygonalRegion(id, points, minY, maxY);
+                ProtectedRegion region = readRegion(rs, id, points);
                 region.setPriority(rs.getInt("priority"));
-
+                // ProtectedRegion normalizes IDs, but SQL references use the stored spelling.
+                if (!regions.add(region)) {
+                    throw SQLRegionDatabase.duplicateId(id);
+                }
                 loaded.put(id, region);
-
                 String parentId = rs.getString("parent");
                 if (parentId != null) {
                     parentSets.put(region, parentId);
                 }
             }
+            return regions;
         } finally {
             closer.closeQuietly();
+        }
+    }
+
+    private ProtectedRegion readRegion(ResultSet row, String id, ListMultimap<String, BlockVector2D> points) throws SQLException {
+        String type = row.getString("type");
+        if ("global".equals(type)) {
+            return new GlobalProtectedRegion(id);
+        }
+        if ("cuboid".equals(type)) {
+            requireGeometry(row, "cuboid_id", id);
+            Vector pt1 = new Vector(row.getInt("min_x"), row.getInt("min_y"), row.getInt("min_z"));
+            Vector pt2 = new Vector(row.getInt("max_x"), row.getInt("max_y"), row.getInt("max_z"));
+            BlockVector min = Vector.getMinimum(pt1, pt2).toBlockVector();
+            BlockVector max = Vector.getMaximum(pt1, pt2).toBlockVector();
+            return new ProtectedCuboidRegion(id, min, max);
+        }
+        if ("poly2d".equals(type)) {
+            requireGeometry(row, "polygon_id", id);
+            List<BlockVector2D> vertices = points.get(id);
+            if (vertices.size() < 3) {
+                throw new SQLException(Messages.text("region.storage.sql.bad-polygon", "Region '%1%' has %2% points. A polygon needs at least three.", id, vertices.size()));
+            }
+            return new ProtectedPolygonalRegion(id, vertices, row.getInt("poly_min_y"), row.getInt("poly_max_y"));
+        }
+        throw new SQLException(Messages.text("region.storage.sql.unknown-region-type", "Unknown type of region in the database: %1%", type));
+    }
+
+    private void requireGeometry(ResultSet row, String column, String id) throws SQLException {
+        if (row.getString(column) == null) {
+            throw new SQLException(Messages.text("region.storage.sql.missing-geometry", "Missing geometry for region '%1%'", id));
         }
     }
 
@@ -285,9 +239,9 @@ class DataLoader {
                         domain.addPlayer(name);
                     } else if (uuid != null) {
                         try {
-                            domain.addPlayer(UUID.fromString(uuid));
+                            domain.addPlayer(RegionDatabaseUtils.parseStoredUuid(uuid));
                         } catch (IllegalArgumentException e) {
-                            log.warning(Messages.text("region.storage.sql.invalid-uuid", "Invalid UUID '%1%' for region '%2%'", uuid, region.getId()));
+                            throw new SQLException(Messages.text("region.storage.sql.invalid-uuid", "Invalid UUID '%1%' for region '%2%'", uuid, region.getId()), e);
                         }
                     }
                 }

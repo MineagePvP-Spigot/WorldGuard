@@ -190,7 +190,7 @@ public class WorldGuardCommands {
             }
         }
 
-        Sampler sampler;
+        final Sampler sampler;
 
         synchronized (this) {
             if (activeSampler != null) {
@@ -206,14 +206,18 @@ public class WorldGuardCommands {
 
         AsyncCommandHelper.wrap(sampler.getFuture(), plugin, sender)
                 .registerWithSupervisor(Messages.text("command.profile.task", "Running CPU profiler for %1% minute(s)...", minutes))
-                .sendMessageAfterDelay(Messages.text("command.profile.wait", "(Please wait... profiling for %1% minute(s)...)", minutes))
-                .thenTellErrorsOnly(Messages.text("command.profile.failed", "CPU profiling failed."));
+                .sendMessageAfterDelay(Messages.text("command.profile.wait", "(Please wait... profiling for %1% minute(s)...)", minutes));
 
         sampler.getFuture().addListener(new Runnable() {
             @Override
             public void run() {
+                if (sampler.getFuture().isCancelled()) {
+                    sampler.cancel();
+                }
                 synchronized (WorldGuardCommands.this) {
-                    activeSampler = null;
+                    if (activeSampler == sampler) {
+                        activeSampler = null;
+                    }
                 }
             }
         }, MoreExecutors.sameThreadExecutor());
@@ -226,18 +230,23 @@ public class WorldGuardCommands {
                 try {
                     File dest = new File(plugin.getDataFolder(), "profile.txt");
                     Files.write(output, dest, Charset.forName("UTF-8"));
-                    sender.sendMessage(Messages.prefixed(Messages.text("command.profile.saved", "&eCPU profiling data written to %1%", dest.getAbsolutePath())));
+                    CommandUtils.sendOnServer(plugin, sender, Messages.text("command.profile.saved", "&eCPU profiling data written to %1%", dest.getAbsolutePath()));
                 } catch (IOException e) {
-                    sender.sendMessage(Messages.prefixed(Messages.text("command.profile.write-failed", "&cFailed to write CPU profiling data: %1%", e.getMessage())));
+                    CommandUtils.sendOnServer(plugin, sender, Messages.text("command.profile.write-failed", "&cFailed to write CPU profiling data: %1%", e.getMessage()));
                 }
 
-                if (pastebin) {
+                if (pastebin && !plugin.isStopping()) {
                     CommandUtils.pastebin(plugin, sender, output, "command.profile.link", "&eProfile result: %1%.profile");
                 }
             }
 
             @Override
             public void onFailure(Throwable throwable) {
+                if (!sampler.getFuture().isCancelled()) {
+                    String failure = Messages.text("command.profile.failed", "CPU profiling failed.");
+                    CommandUtils.sendOnServer(plugin, sender, Messages.text("command.async.failure-format", "&c%1%: %2%",
+                            failure, plugin.convertThrowable(throwable)));
+                }
             }
         });
     }
@@ -245,16 +254,22 @@ public class WorldGuardCommands {
     @Command(aliases = {"stopprofile"}, usage = "",desc = "Stop a running profile", min = 0, max = 0)
     @CommandPermissions("worldguard.profile")
     public void stopProfile(CommandContext args, final CommandSender sender) throws CommandException {
-        synchronized (this) {
-            if (activeSampler == null) {
-                throw new CommandException(Messages.text("command.stopprofile.none-running", "No CPU profile is currently running."));
-            }
-
-            activeSampler.cancel();
-            activeSampler = null;
+        if (!cancelProfile()) {
+            throw new CommandException(Messages.text("command.stopprofile.none-running", "No CPU profile is currently running."));
         }
 
         sender.sendMessage(Messages.prefixed(Messages.text("command.stopprofile.stopped", "The running CPU profile has been stopped.")));
+    }
+
+    synchronized boolean cancelProfile() {
+        // Cancelling the timer alone would leave the supervisor waiting on the future.
+        Sampler sampler = activeSampler;
+        if (sampler == null || !sampler.getFuture().cancel(false)) {
+            return false;
+        }
+        sampler.cancel();
+        activeSampler = null;
+        return true;
     }
 
     @Command(aliases = {"flushstates", "clearstates"},
@@ -266,10 +281,11 @@ public class WorldGuardCommands {
             sender.sendMessage(Messages.prefixed(Messages.text("command.flushstates.cleared-all", "Cleared all states.")));
         } else {
             Player player = plugin.getServer().getPlayer(args.getString(0));
-            if (player != null) {
-                plugin.getSessionManager().resetState(player);
-                sender.sendMessage(Messages.prefixed(Messages.text("command.flushstates.cleared-player", "Cleared states for player \"%1%\".", player.getName())));
+            if (player == null) {
+                throw new CommandException(Messages.text("command.error.no-matching-player", "No players matched query."));
             }
+            plugin.getSessionManager().resetState(player);
+            sender.sendMessage(Messages.prefixed(Messages.text("command.flushstates.cleared-player", "Cleared states for player \"%1%\".", player.getName())));
         }
     }
 
@@ -282,7 +298,7 @@ public class WorldGuardCommands {
             Collections.sort(tasks, new TaskStateComparator());
             StringBuilder builder = new StringBuilder();
             builder.append(Messages.text("command.running.heading", "&7═══════════ Running tasks ═══════════"));
-            builder.append("\n").append(Messages.text("command.running.note", "&7Note: Some 'running' tasks may be waiting to be start."));
+            builder.append("\n").append(Messages.text("command.running.note", "&7Note: Some 'running' tasks may be waiting to start."));
             for (Task<?> task : tasks) {
                 builder.append("\n");
                 builder.append(Messages.text("command.running.task-line", "&9(%1%) &e%2%: &f%3%",

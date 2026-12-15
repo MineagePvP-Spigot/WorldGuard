@@ -325,23 +325,34 @@ public class WorldConfiguration {
         return res;
     }
 
-    private List<String> getKeys(String node) {
-        List<String> defaults = parentConfig.getKeys(node);
-        List<String> overrides = config.getKeys(node);
-        if (defaults != null && !defaults.isEmpty()) {
-            return defaults;
+    static Map<String, Integer> regionLimits(YAMLProcessor global, YAMLProcessor world, int defaultLimit) {
+        Map<String, Integer> counts = new HashMap<String, Integer>();
+        counts.put(null, defaultLimit);
+        String path = "regions.max-region-count-per-player";
+        for (YAMLProcessor source : new YAMLProcessor[] {global, world}) {
+            List<String> keys = source.getKeys(path);
+            if (keys == null || keys.isEmpty()) {
+                continue;
+            }
+            // Read direct children: a group name may itself contain periods.
+            Map<?, ?> values = source.getNode(path).getMap();
+            for (String key : keys) {
+                if ("default".equalsIgnoreCase(key)) {
+                    continue;
+                }
+                Object value = values.get(key);
+                if (value instanceof Number && ((Number) value).doubleValue() == ((Number) value).intValue()) {
+                    counts.put(key, ((Number) value).intValue());
+                } else {
+                    throw new IllegalArgumentException(Messages.text("console.configuration.invalid-value",
+                            "Expected %1% at '%2%' in %3%.",
+                            Messages.text("console.configuration.expected.integer-in-range", "an integer in the supported range"),
+                            path + "." + key, source instanceof WorldGuardConfigurationFile
+                                    ? ((WorldGuardConfigurationFile) source).sourceFile() : "config.yml"));
+                }
+            }
         }
-        return overrides == null ? Collections.<String>emptyList() : overrides;
-    }
-
-    private Object getProperty(String node) {
-        Object res = parentConfig.getProperty(node);
-
-        if (config.getProperty(node) != null) {
-            res = config.getProperty(node);
-        }
-
-        return res;
+        return counts;
     }
 
     /**
@@ -498,17 +509,7 @@ public class WorldConfiguration {
         boundedLocationFlags = getBoolean("regions.location-flags-only-inside-regions", false);
 
         maxRegionCountPerPlayer = getInt("regions.max-region-count-per-player.default", 7);
-        maxRegionCounts = new HashMap<String, Integer>();
-        maxRegionCounts.put(null, maxRegionCountPerPlayer);
-
-        for (String key : getKeys("regions.max-region-count-per-player")) {
-            if (!key.equalsIgnoreCase("default")) {
-                Object val = getProperty("regions.max-region-count-per-player." + key);
-                if (val != null && val instanceof Number) {
-                    maxRegionCounts.put(key, ((Number) val).intValue());
-                }
-            }
-        }
+        maxRegionCounts = regionLimits(parentConfig, config, maxRegionCountPerPlayer);
 
         // useiConomy = getBoolean("iconomy.enable", false);
         // buyOnClaim = getBoolean("iconomy.buy-on-claim", false);

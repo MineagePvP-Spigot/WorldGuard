@@ -60,6 +60,8 @@ public final class RegionManager {
     private final FlagRegistry flagRegistry;
     private volatile ConcurrentRegionIndex index;
     private boolean retired;
+    // A bulk replacement can remove all persistent regions without leaving a dirty entry.
+    private boolean fullSaveRequired;
 
     /**
      * Create a new index.
@@ -110,13 +112,13 @@ public final class RegionManager {
         }
         Collection<ProtectedRegion> replacement = withTransientRegions(regions, index.values());
         verifyNoPendingChanges();
-        setRegions(replacement);
+        replaceIndex(replacement, false);
         store = proposedStore;
     }
 
     synchronized void load(boolean requireRegionsMap) throws StorageException {
         checkActiveStorage();
-        setRegions(readRegions(store, requireRegionsMap));
+        replaceIndex(readRegions(store, requireRegionsMap), false);
     }
 
     private Set<ProtectedRegion> readRegions(RegionDatabase source, boolean requireRegionsMap) throws StorageException {
@@ -130,7 +132,7 @@ public final class RegionManager {
     }
 
     synchronized boolean hasPendingChanges() {
-        return index.isDirty();
+        return fullSaveRequired || index.isDirty();
     }
 
     synchronized void verifyNoPendingChanges() throws StorageException {
@@ -144,8 +146,18 @@ public final class RegionManager {
     }
 
     synchronized boolean requiresRegionDocument() {
-        return store instanceof YamlRegionFile
-                && (((YamlRegionFile) store).hasSavedRegions() || !getFilteredValuesCopy().isEmpty());
+        if (!(store instanceof YamlRegionFile)) {
+            return false;
+        }
+        if (((YamlRegionFile) store).hasSavedRegions()) {
+            return true;
+        }
+        for (ProtectedRegion region : index.values()) {
+            if (!region.isTransient()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     synchronized void verifyStorageCurrent() throws StorageException {
@@ -157,7 +169,7 @@ public final class RegionManager {
     synchronized void retainTransientRegions(RegionManager active) throws StorageException {
         Collection<ProtectedRegion> replacement = withTransientRegions(index.values(), active.getRegions().values());
         if (replacement.size() != index.size()) {
-            setRegions(replacement);
+            replaceIndex(replacement, false);
         }
     }
 
@@ -306,7 +318,8 @@ public final class RegionManager {
         RegionDifference diff = index.getAndClearDifference();
         boolean successful = false;
         try {
-            store.saveAll(new HashSet<ProtectedRegion>(getFilteredValuesCopy()));
+            store.saveAll(getFilteredValuesCopy());
+            fullSaveRequired = false;
             successful = true;
         } finally {
             if (!successful) {
@@ -327,6 +340,10 @@ public final class RegionManager {
      */
     public synchronized boolean saveChanges() throws StorageException {
         checkActiveStorage();
+        if (fullSaveRequired) {
+            save();
+            return true;
+        }
         RegionDifference diff = index.getAndClearDifference();
         if (!diff.containsChanges()) {
             return false;
@@ -337,7 +354,7 @@ public final class RegionManager {
             try {
                 store.saveChanges(diff);
             } catch (DifferenceSaveException e) {
-                store.saveAll(new HashSet<ProtectedRegion>(getFilteredValuesCopy()));
+                store.saveAll(getFilteredValuesCopy());
             }
             successful = true;
             return true;
@@ -355,7 +372,7 @@ public final class RegionManager {
      * @throws StorageException if the copy cannot be written
      */
     public synchronized void saveRecovery(RegionDatabase recovery) throws StorageException {
-        recovery.saveAll(new HashSet<ProtectedRegion>(getFilteredValuesCopy()));
+        recovery.saveAll(getFilteredValuesCopy());
     }
 
     /**
@@ -427,11 +444,17 @@ public final class RegionManager {
     public synchronized void setRegions(Collection<ProtectedRegion> regions) {
         checkNotNull(regions);
         checkActiveIndex();
+        replaceIndex(regions, true);
+    }
 
+    private void replaceIndex(Collection<ProtectedRegion> regions, boolean saveReplacement) {
         ConcurrentRegionIndex newIndex = indexFactory.get();
         newIndex.addAll(regions);
-        newIndex.getAndClearDifference(); // Clear changes
+        if (!saveReplacement) {
+            newIndex.getAndClearDifference();
+        }
         ConcurrentRegionIndex previous = this.index;
+        fullSaveRequired = saveReplacement;
         this.index = newIndex;
         if (previous != newIndex) {
             closeIndex(previous);
@@ -439,7 +462,7 @@ public final class RegionManager {
     }
 
     /**
-     * Aad a region to the manager.
+     * Add a region to the manager, replacing any existing region with the same ID.
      *
      * <p>The parents of the region will also be added to the index.</p>
      *
@@ -659,12 +682,12 @@ public final class RegionManager {
     }
 
     /**
-     * Get an {@link ArrayList} copy of regions in the index with transient regions filtered.
+     * Get a snapshot of the persistent regions.
      *
-     * @return a list
+     * @return a set of regions to save
      */
-    private List<ProtectedRegion> getFilteredValuesCopy() {
-        List<ProtectedRegion> filteredValues = new ArrayList<ProtectedRegion>();
+    private Set<ProtectedRegion> getFilteredValuesCopy() {
+        Set<ProtectedRegion> filteredValues = new HashSet<ProtectedRegion>();
         for (ProtectedRegion region : index.values()) {
             if (!region.isTransient()) {
                 filteredValues.add(region);
